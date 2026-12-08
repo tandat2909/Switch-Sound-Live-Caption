@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::asr::AsrEvent;
 use crate::models::{vad_path, SpeechEntry};
+use switch_sound_core::{i18n, t};
 
 fn binary() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
@@ -48,15 +49,16 @@ fn parse(line: &str) -> Option<Msg> {
             start: v["start"].as_f64().unwrap_or(0.0),
             end: v["end"].as_f64().unwrap_or(0.0),
         },
-        "error" => Msg::Error(v["msg"].as_str().unwrap_or("lỗi").to_string()),
+        "error" => Msg::Error(v["msg"].as_str().map(str::to_string).unwrap_or_else(|| t!("lỗi"))),
         _ => return None,
     })
 }
 
 impl WhisperEngine {
     pub fn new(entry: &SpeechEntry, gpu: bool, threads: i32) -> Result<Self, String> {
-        let model = entry.whisper_file().ok_or_else(|| format!("chưa tải model {}", entry.label))?;
+        let model = entry.whisper_file().ok_or_else(|| t!("chưa tải model {}", entry.label))?;
         let mut cmd = Command::new(binary());
+        cmd.env(i18n::ENV_LANG, i18n::code(i18n::lang()));
         cmd.arg("--model").arg(&model).arg("--vad").arg(vad_path());
         cmd.arg("--threads").arg(threads.max(1).to_string());
         cmd.arg("--lang").arg(entry.single_lang().unwrap_or("auto"));
@@ -71,7 +73,7 @@ impl WhisperEngine {
                 None => Stdio::null(),
             })
             .spawn()
-            .map_err(|e| format!("không chạy được switch-sound-whisper: {e}"))?;
+            .map_err(|e| t!("không chạy được switch-sound-whisper: {}", e))?;
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().ok_or("stdout")?;
         let inbox: Arc<Mutex<Vec<Msg>>> = Arc::default();
@@ -93,11 +95,11 @@ impl WhisperEngine {
                 _ => {}
             }
             if let Ok(Some(st)) = child.try_wait() {
-                return Err(format!("tiến trình Whisper thoát ({st})"));
+                return Err(t!("tiến trình Whisper thoát ({})", st));
             }
             if t.elapsed() > Duration::from_secs(120) {
                 let _ = child.kill();
-                return Err("nạp Whisper quá lâu".into());
+                return Err(t!("nạp Whisper quá lâu"));
             }
             std::thread::sleep(Duration::from_millis(50));
         }

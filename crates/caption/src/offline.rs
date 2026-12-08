@@ -17,6 +17,7 @@ use sherpa_onnx::{
 use crate::asr::{compute, pick, tidy, AsrEvent};
 use crate::models;
 use crate::SAMPLE_RATE;
+use switch_sound_core::t;
 
 /// Cửa sổ của Silero VAD (mẫu, ở 16 kHz).
 const WINDOW: usize = 512;
@@ -44,9 +45,9 @@ fn load(id: &str) -> Result<Arc<OfflineRecognizer>, String> {
     if let Some(r) = cache().lock().unwrap().get(&key).and_then(Weak::upgrade) {
         return Ok(r);
     }
-    let entry = models::speech(id).ok_or_else(|| format!("không có model '{id}'"))?;
+    let entry = models::speech(id).ok_or_else(|| t!("không có model '{}'", id))?;
     if !entry.is_installed() {
-        return Err(format!("chưa tải model {}", entry.label));
+        return Err(t!("chưa tải model {}", entry.label));
     }
     let dir = entry.path();
     let mut cfg = OfflineRecognizerConfig::default();
@@ -61,17 +62,17 @@ fn load(id: &str) -> Result<Arc<OfflineRecognizer>, String> {
     // Giống pipeline của viet-asr: modified beam search, 4 đường.
     cfg.decoding_method = Some("modified_beam_search".into());
     cfg.max_active_paths = 4;
-    let rec = Arc::new(OfflineRecognizer::create(&cfg).ok_or("không nạp được model nhận dạng (offline)")?);
+    let rec = Arc::new(OfflineRecognizer::create(&cfg).ok_or_else(|| t!("không nạp được model nhận dạng (offline)"))?);
     let mut c = cache().lock().unwrap();
     c.retain(|_, w| w.strong_count() > 0);
     c.insert(key, Arc::downgrade(&rec));
     Ok(rec)
 }
 
-fn vad() -> Result<VoiceActivityDetector, String> {
+pub(crate) fn vad() -> Result<VoiceActivityDetector, String> {
     let path = models::silero_onnx_path();
     if !path.exists() {
-        return Err("thiếu model VAD silero_vad.onnx".into());
+        return Err(t!("thiếu model VAD silero_vad.onnx"));
     }
     let cfg = VadModelConfig {
         silero_vad: SileroVadModelConfig {
@@ -87,7 +88,7 @@ fn vad() -> Result<VoiceActivityDetector, String> {
         provider: Some("cpu".into()),
         ..Default::default()
     };
-    VoiceActivityDetector::create(&cfg, 60.0).ok_or_else(|| "không tạo được VAD".into())
+    VoiceActivityDetector::create(&cfg, 60.0).ok_or_else(|| t!("không tạo được VAD"))
 }
 
 pub struct OfflineEngine {

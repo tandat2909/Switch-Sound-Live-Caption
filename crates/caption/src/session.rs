@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use switch_sound_core::{AudioBackend, Backend};
+use switch_sound_core::{t, AudioBackend, Backend};
 
 use crate::asr::{AsrEvent, Transcriber};
 use crate::capture::{Capture, CaptureEvent, SOURCE_GONE};
@@ -104,7 +104,7 @@ fn locate(stream: u32) -> Option<(String, String)> {
     let mut be = Backend::connect("switch-sound-caption").ok()?;
     let s = be.streams().ok()?.into_iter().find(|s| s.index == stream)?;
     let d = be.devices().ok()?.into_iter().find(|d| d.index == s.device_index)?;
-    let label = if d.is_combo() { "nhiều thiết bị".to_string() } else { d.short_label() };
+    let label = if d.is_combo() { t!("nhiều thiết bị") } else { d.short_label() };
     Some((d.monitor_source, label))
 }
 
@@ -119,7 +119,7 @@ impl Worker {
 
     /// Tải model nhận dạng nếu chưa có, rồi nạp.
     fn transcriber(&self, model: &str) -> Result<Transcriber, String> {
-        let entry = models::speech(model).ok_or_else(|| format!("không có model '{model}'"))?;
+        let entry = models::speech(model).ok_or_else(|| t!("không có model '{}'", model))?;
         if !entry.is_installed() {
             let _g = DOWNLOAD_LOCK.lock().unwrap();
             let what = format!("model {} ({} MB)", entry.label, entry.size_mb);
@@ -263,10 +263,34 @@ impl Worker {
     }
 
     fn request_translation(&self, index: usize, text: String, src: String, tgt: String) {
+        // Đã chọn dịch bằng AI API: gửi câu kèm vài câu trước làm ngữ cảnh.
+        if let Some(route) = crate::ai_bridge::get().translate {
+            let context: Vec<String> = {
+                let t = self.transcript.lock().unwrap();
+                let from = index.saturating_sub(4);
+                t.lines[from..index.min(t.lines.len())].iter().map(|l| l.text.clone()).collect()
+            };
+            let sink = self.sink.clone();
+            let transcript = self.transcript.clone();
+            std::thread::spawn(move || {
+                let r = switch_sound_ai::translate::translate(&route.endpoint, &text, Some(&src), &tgt, &context, None);
+                let (text, failed) = match r {
+                    Ok(t) => {
+                        if let Some(l) = transcript.lock().unwrap().lines.get_mut(index) {
+                            l.translation = Some(t.clone());
+                        }
+                        (t, false)
+                    }
+                    Err(e) => (e.to_string(), true),
+                };
+                sink(SessionEvent::Translation { index, text, failed });
+            });
+            return;
+        }
         let Some(m) = pick_translation(&src, &tgt, true).or_else(|| pick_translation(&src, &tgt, false)) else {
             self.emit(SessionEvent::Translation {
                 index,
-                text: format!("chưa có model dịch {src} → {tgt}"),
+                text: t!("chưa có model dịch {} → {}", src, tgt),
                 failed: true,
             });
             return;

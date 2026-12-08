@@ -42,6 +42,65 @@ pub struct Config {
     /// Ngôn ngữ giao diện: "vi" (mặc định) | "en" | "system".
     #[serde(default)]
     pub language: Option<String>,
+    /// Kết nối AI API (không chứa API key: key nằm trong keychain hệ điều hành).
+    #[serde(default)]
+    pub ai: AiSettings,
+}
+
+/// Cấu hình AI API.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AiSettings {
+    /// Nhà cung cấp đã cấu hình.
+    pub providers: Vec<AiProvider>,
+    /// Nhà cung cấp dùng để dịch phụ đề (None = dịch trên máy bằng Opus-MT / M2M100).
+    pub translate_with: Option<String>,
+    /// Nhà cung cấp dùng để nhận dạng giọng nói qua API.
+    pub stt_with: Option<String>,
+    /// Nhà cung cấp dùng để tóm tắt phụ đề.
+    pub summary_with: Option<String>,
+}
+
+/// Một nhà cung cấp AI đã cấu hình.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AiProvider {
+    /// Mã trong danh mục (openai, anthropic, gemini, ollama…).
+    pub id: String,
+    /// Địa chỉ gốc; trống = mặc định của nhà cung cấp.
+    pub base_url: String,
+    /// Model dùng cho chat (dịch, tóm tắt).
+    pub model: String,
+    /// Model nhận dạng giọng nói (VD: whisper-1, gpt-4o-transcribe, whisper-large-v3).
+    pub stt_model: String,
+    /// Azure: api-version.
+    pub api_version: String,
+    /// Đã kết nối (kiểm tra thành công hoặc đã lưu key).
+    pub connected: bool,
+}
+
+impl AiSettings {
+    pub fn provider(&self, id: &str) -> Option<&AiProvider> {
+        self.providers.iter().find(|p| p.id == id)
+    }
+
+    pub fn provider_mut(&mut self, id: &str) -> &mut AiProvider {
+        if let Some(i) = self.providers.iter().position(|p| p.id == id) {
+            return &mut self.providers[i];
+        }
+        self.providers.push(AiProvider { id: id.to_string(), ..Default::default() });
+        self.providers.last_mut().unwrap()
+    }
+
+    /// Bỏ nhà cung cấp; các mục "dùng để…" trỏ tới nó cũng bị gỡ.
+    pub fn remove(&mut self, id: &str) {
+        self.providers.retain(|p| p.id != id);
+        for slot in [&mut self.translate_with, &mut self.stt_with, &mut self.summary_with] {
+            if slot.as_deref() == Some(id) {
+                *slot = None;
+            }
+        }
+    }
 }
 
 /// Kiểu hiển thị phụ đề nổi: cỡ chữ, phông, màu chữ / bản dịch / nền.
@@ -80,7 +139,7 @@ fn yes() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None }
+        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None, ai: AiSettings::default() }
     }
 }
 

@@ -13,3 +13,4 @@ switch-sound-core.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
+sys-locale = "0.3"

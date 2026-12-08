@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineStream, OnlineTransducerModelConfig};
 
 use crate::models;
+use switch_sound_core::t;
 use crate::SAMPLE_RATE;
 
 #[derive(Debug, Clone)]
@@ -76,10 +77,10 @@ pub fn load(id: &str) -> Result<Arc<OnlineRecognizer>, String> {
     if let Some(r) = cache().lock().unwrap().get(id).and_then(Weak::upgrade) {
         return Ok(r);
     }
-    let entry = models::speech(id).ok_or_else(|| format!("không có model '{id}'"))?;
+    let entry = models::speech(id).ok_or_else(|| t!("không có model '{}'", id))?;
     let dir = entry.path();
     if !entry.is_installed() {
-        return Err(format!("chưa tải model {}", entry.label));
+        return Err(t!("chưa tải model {}", entry.label));
     }
     let c = compute();
     let mut cfg = OnlineRecognizerConfig::default();
@@ -98,7 +99,7 @@ pub fn load(id: &str) -> Result<Arc<OnlineRecognizer>, String> {
     cfg.rule1_min_trailing_silence = 2.0; // im lặng dài khi chưa nói gì
     cfg.rule2_min_trailing_silence = 0.7; // ngắt nghỉ sau khi đã nói -> chốt câu
     cfg.rule3_min_utterance_length = 20.0; // nói liền quá 20 s -> chốt câu
-    let rec = Arc::new(OnlineRecognizer::create(&cfg).ok_or("không nạp được model nhận dạng")?);
+    let rec = Arc::new(OnlineRecognizer::create(&cfg).ok_or_else(|| t!("không nạp được model nhận dạng"))?);
     let mut c = cache().lock().unwrap();
     c.retain(|_, w| w.strong_count() > 0);
     c.insert(id.to_string(), Arc::downgrade(&rec));
@@ -110,11 +111,12 @@ pub enum Transcriber {
     Zip(ZipEngine),
     Whisper(Box<crate::whisper::WhisperEngine>),
     Offline(Box<crate::offline::OfflineEngine>),
+    Api(Box<crate::api_stt::ApiEngine>),
 }
 
 impl Transcriber {
     pub fn new(model_id: &str) -> Result<Self, String> {
-        let entry = models::speech(model_id).ok_or_else(|| format!("không có model '{model_id}'"))?;
+        let entry = models::speech(model_id).ok_or_else(|| t!("không có model '{}'", model_id))?;
         match entry.engine() {
             models::Engine::Zipformer => Ok(Transcriber::Zip(ZipEngine::new(model_id)?)),
             models::Engine::ZipformerOffline => {
@@ -125,6 +127,10 @@ impl Transcriber {
                 let gpu = c.provider != "cpu";
                 Ok(Transcriber::Whisper(Box::new(crate::whisper::WhisperEngine::new(&entry, gpu, c.threads)?)))
             }
+            models::Engine::Api => {
+                let route = crate::ai_bridge::get().stt.ok_or_else(|| switch_sound_core::t!("Chưa chọn nhà cung cấp AI để nhận dạng"))?;
+                Ok(Transcriber::Api(Box::new(crate::api_stt::ApiEngine::new(route.endpoint, None)?)))
+            }
         }
     }
 
@@ -133,6 +139,7 @@ impl Transcriber {
             Transcriber::Zip(z) => z.accept(samples),
             Transcriber::Whisper(w) => w.accept(samples),
             Transcriber::Offline(o) => o.accept(samples),
+            Transcriber::Api(a) => a.accept(samples),
         }
     }
 
@@ -141,6 +148,7 @@ impl Transcriber {
             Transcriber::Zip(z) => z.flush(),
             Transcriber::Whisper(w) => w.flush(),
             Transcriber::Offline(o) => o.flush(),
+            Transcriber::Api(a) => a.flush(),
         }
     }
 
@@ -149,6 +157,7 @@ impl Transcriber {
             Transcriber::Zip(z) => z.set_base(t),
             Transcriber::Whisper(w) => w.set_base(t),
             Transcriber::Offline(o) => o.set_base(t),
+            Transcriber::Api(a) => a.set_base(t),
         }
     }
 

@@ -7,6 +7,8 @@
 //! - [`session`]: một phiên phụ đề cho một luồng (thu âm -> nhận dạng -> dịch).
 //! - [`transcript`]: lưu các câu kèm thời gian, xuất .txt / .srt.
 
+pub mod ai_bridge;
+pub mod api_stt;
 pub mod asr;
 pub mod capture;
 pub mod download;

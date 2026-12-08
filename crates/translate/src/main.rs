@@ -19,6 +19,7 @@ use std::time::Instant;
 use anyhow::{bail, Context, Result};
 use ct2rs::{ComputeType, Config, Translator};
 use serde::{Deserialize, Serialize};
+use switch_sound_core::{i18n, t};
 
 #[derive(Deserialize)]
 struct RegEntry {
@@ -97,12 +98,12 @@ impl Engines {
     /// Nạp (một lần) model phù hợp cho cặp src -> tgt.
     fn get(&mut self, src: &str, tgt: &str) -> Result<&Engine> {
         let Some((path, is_pair)) = self.resolve(src, tgt) else {
-            bail!("chưa có model dịch {src} → {tgt}");
+            bail!(t!("chưa có model dịch {} → {}", src, tgt));
         };
         let key = path.to_string_lossy().into_owned();
         if !self.loaded.contains_key(&key) {
             let t = Translator::new(&path, &self.config())
-                .with_context(|| format!("nạp model {}", path.display()))?;
+                .with_context(|| t!("nạp model {}", path.display()))?;
             let e = if is_pair { Engine::Pair(t) } else { Engine::Multi(t) };
             self.loaded.insert(key.clone(), e);
         }
@@ -175,6 +176,7 @@ fn default_dir() -> PathBuf {
 }
 
 fn main() -> Result<()> {
+    i18n::init_from_env();
     let args: Vec<String> = std::env::args().collect();
     let mut dir = default_dir();
     let mut bench: Option<(String, String)> = None;
@@ -221,7 +223,7 @@ fn main() -> Result<()> {
                     Err(e) => Response { id: req.id, text: None, error: Some(format!("{e:#}")), ms: 0 },
                 }
             }
-            Err(e) => Response { id: 0, text: None, error: Some(format!("yêu cầu không hợp lệ: {e}")), ms: 0 },
+            Err(e) => Response { id: 0, text: None, error: Some(t!("yêu cầu không hợp lệ: {}", e)), ms: 0 },
         };
         writeln!(out, "{}", serde_json::to_string(&resp)?)?;
         out.flush()?;

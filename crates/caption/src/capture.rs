@@ -43,7 +43,7 @@ impl Capture {
             .name(format!("capture-{sink_input}"))
             .spawn(move || {
                 let reason = match imp::run(sink_input, &monitor_source, &tx, &s) {
-                    Ok(()) => "đã dừng".to_string(),
+                    Ok(()) => switch_sound_core::t!("đã dừng"),
                     Err(e) => e,
                 };
                 let _ = tx.send(CaptureEvent::Ended(reason));

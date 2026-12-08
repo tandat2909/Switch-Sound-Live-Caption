@@ -11,6 +11,8 @@ use switch_sound_caption::models::{self as catalog, Engine, SpeechEntry, Source,
 use switch_sound_caption::transcript::default_save_dir;
 use switch_sound_caption::{download, gpu};
 
+use switch_sound_core::t;
+
 use crate::captions;
 use crate::commands::SharedConfig;
 use crate::{AppWindow, GpuRow, ModelRow};
@@ -51,7 +53,7 @@ fn gpu_rows() -> (Vec<GpuRow>, bool) {
             GpuRow {
                 name: format!("{} · {}", g.vendor, g.driver).into(),
                 ok,
-                status: if ok { "Vulkan sẵn sàng" } else { "Không dùng được" }.into(),
+                status: if ok { t!("Vulkan sẵn sàng") } else { t!("Không dùng được") }.into(),
                 note: g.note.into(),
             }
         })
@@ -62,7 +64,7 @@ fn gpu_rows() -> (Vec<GpuRow>, bool) {
 /// "vi,en,zh,ja,ru" -> "VI, EN, ZH +2"
 fn langs_text(langs: &str) -> String {
     if langs == "auto" {
-        return "Tự nhận diện".into();
+        return t!("Tự nhận diện");
     }
     let all: Vec<String> = langs.split(',').filter(|l| !l.is_empty()).map(|l| l.trim().to_uppercase()).collect();
     let mut t = all.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
@@ -75,9 +77,10 @@ fn langs_text(langs: &str) -> String {
 fn speech_row(m: &SpeechEntry) -> ModelRow {
     let job = JOBS.with(|j| j.borrow().get(&m.id).cloned()).unwrap_or_default();
     let (engine, hw) = match m.engine() {
-        Engine::Zipformer => ("Zipformer", "CPU"),
-        Engine::Whisper => ("Whisper", "CPU · GPU"),
-        Engine::ZipformerOffline => ("Zipformer · theo câu", "CPU"),
+        Engine::Zipformer => ("Zipformer".to_string(), "CPU"),
+        Engine::Whisper => ("Whisper".to_string(), "CPU · GPU"),
+        Engine::ZipformerOffline => (t!("Zipformer · theo câu"), "CPU"),
+        Engine::Api => ("AI API".to_string(), "Cloud"),
     };
     ModelRow {
         id: m.id.as_str().into(),
@@ -104,7 +107,7 @@ fn translate_row(m: &TranslationEntry) -> ModelRow {
             m.src.as_deref().unwrap_or("?").to_uppercase(),
             m.tgt.as_deref().unwrap_or("?").to_uppercase()
         ),
-        TranslateKind::M2m100 => "Đa ngôn ngữ".to_string(),
+        TranslateKind::M2m100 => t!("Đa ngôn ngữ"),
     };
     ModelRow {
         id: m.id.as_str().into(),
@@ -125,9 +128,9 @@ fn translate_row(m: &TranslationEntry) -> ModelRow {
 
 fn size_text(mb: u32, installed: bool, src: &Source) -> String {
     match (installed, src) {
-        (_, Source::Local { path }) => format!("Trên máy · {path}"),
-        (true, _) => if mb > 0 { format!("Đã cài · {mb} MB") } else { "Đã cài".into() },
-        (false, _) => if mb > 0 { format!("Chưa tải · {mb} MB") } else { "Chưa tải".into() },
+        (_, Source::Local { path }) => t!("Trên máy · {}", path),
+        (true, _) => if mb > 0 { t!("Đã cài · {} MB", mb) } else { t!("Đã cài") },
+        (false, _) => if mb > 0 { t!("Chưa tải · {} MB", mb) } else { t!("Chưa tải") },
     }
 }
 
@@ -181,7 +184,7 @@ fn pick_path(directory: bool, title: &str, start: &Path) -> Result<Option<String
     let picked = if directory {
         dialog.pick_folder()
     } else {
-        dialog.add_filter("Model ggml (*.bin)", &["bin"]).add_filter("Tất cả", &["*"]).pick_file()
+        dialog.add_filter("Model ggml (*.bin)", &["bin"]).add_filter(&t!("Tất cả"), &["*"]).pick_file()
     };
     Ok(picked.map(|p| p.to_string_lossy().into_owned()))
 }
@@ -220,10 +223,10 @@ fn pick_path_zenity(directory: bool, title: &str, start: &Path) -> Result<Option
     if directory {
         cmd.arg("--directory");
     } else {
-        cmd.arg("--file-filter=Model ggml (*.bin) | *.bin").arg("--file-filter=Tất cả | *");
+        cmd.arg("--file-filter=Model ggml (*.bin) | *.bin").arg(format!("--file-filter={} | *", t!("Tất cả")));
     }
     cmd.arg(format!("--filename={}/", start.display()));
-    let out = cmd.output().map_err(|_| "Cần cài zenity để mở hộp thoại chọn thư mục (sudo apt install zenity)".to_string())?;
+    let out = cmd.output().map_err(|_| t!("Cần cài zenity để mở hộp thoại chọn thư mục (sudo apt install zenity)"))?;
     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
     Ok((out.status.success() && !s.is_empty()).then_some(s))
 }
@@ -234,7 +237,9 @@ fn home() -> PathBuf {
 
 /// Vẽ lại danh sách model, bộ xử lý và thư mục lưu trữ.
 pub fn refresh(ui: &AppWindow, config: &SharedConfig) {
-    let speech: Vec<ModelRow> = catalog::speech_models().iter().map(speech_row).collect();
+    // Mục "AI API" ảo được quản lý ở tab AI API, không hiện trong danh sách model trên máy.
+    let speech: Vec<ModelRow> =
+        catalog::speech_models().iter().filter(|m| m.engine != Engine::Api).map(speech_row).collect();
     let tr: Vec<ModelRow> = catalog::translation_models().iter().map(translate_row).collect();
     ui.set_speech_installed(speech.iter().filter(|m| m.installed).count().to_string().into());
     ui.set_translate_installed(tr.iter().filter(|m| m.installed).count().to_string().into());
@@ -247,7 +252,7 @@ pub fn refresh(ui: &AppWindow, config: &SharedConfig) {
 
     let models = catalog::models_dir();
     ui.set_models_dir(models.to_string_lossy().into_owned().into());
-    ui.set_models_size(format!("{} đã dùng", human_size(dir_size(&models))).into());
+    ui.set_models_size(t!("{} đã dùng", human_size(dir_size(&models))).into());
     ui.set_save_dir(save_dir(config).to_string_lossy().into_owned().into());
 
     let c = config.lock().unwrap();
@@ -422,13 +427,13 @@ fn start_download(ui: &AppWindow, config: &SharedConfig, id: String) {
         } else if let Some(m) = catalog::translation_models().into_iter().find(|m| m.id == id) {
             download::translation(&m, &mut progress)
         } else {
-            Err("không có model này".into())
+            Err(t!("không có model này"))
         };
         let (w, c) = (weak.clone(), cfg.clone());
         let _ = slint::invoke_from_event_loop(move || {
             match result {
                 Ok(()) => set_job(&id, None),
-                Err(e) => set_job(&id, Some(Job { progress: 0, error: format!("Lỗi: {e}"), busy: false })),
+                Err(e) => set_job(&id, Some(Job { progress: 0, error: t!("Lỗi: {}", e), busy: false })),
             }
             if let Some(ui) = w.upgrade() {
                 refresh(&ui, &c);
@@ -468,10 +473,10 @@ fn slug(name: &str) -> String {
 fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String, String> {
     let (name, source, langs) = (name.trim(), source.trim(), langs.trim());
     if name.is_empty() {
-        return Err("Nhập tên model".into());
+        return Err(t!("Nhập tên model"));
     }
     if source.is_empty() {
-        return Err("Nhập nguồn model (URL, repo Hugging Face hoặc thư mục)".into());
+        return Err(t!("Nhập nguồn model (URL, repo Hugging Face hoặc thư mục)"));
     }
     let is_url = source.starts_with("http://") || source.starts_with("https://");
     let is_path = source.starts_with('/') || source.starts_with('~');
@@ -493,7 +498,7 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
             } else if let (Some((repo, file)), Engine::Whisper) = (source.split_once(':'), engine) {
                 Source::Hf { repo: repo.into(), files: vec![file.into()] }
             } else {
-                return Err("Nguồn không hợp lệ: dùng URL, đường dẫn thư mục/file, hoặc repo:file.bin".into());
+                return Err(t!("Nguồn không hợp lệ: dùng URL, đường dẫn thư mục/file, hoặc repo:file.bin"));
             };
             let entry = SpeechEntry {
                 id: id.clone(),
@@ -513,9 +518,9 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
                 if !entry.is_installed() {
                     return Err(match engine {
                         Engine::Zipformer | Engine::ZipformerOffline => {
-                            "Thư mục phải có tokens.txt và encoder/decoder/joiner *.onnx".into()
+                            t!("Thư mục phải có tokens.txt và encoder/decoder/joiner *.onnx")
                         }
-                        Engine::Whisper => "Cần file ggml .bin của Whisper (hoặc thư mục chứa nó)".into(),
+                        Engine::Whisper | Engine::Api => t!("Cần file ggml .bin của Whisper (hoặc thư mục chứa nó)"),
                     });
                 }
             }
@@ -527,7 +532,7 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
                     (TranslateKind::Pair, Some(a.trim().to_string()), Some(b.trim().to_string()))
                 }
                 _ if langs.is_empty() => (TranslateKind::M2m100, None, None),
-                _ => return Err("Ngôn ngữ dạng en-ja, hoặc để trống cho model đa ngôn ngữ".into()),
+                _ => return Err(t!("Ngôn ngữ dạng en-ja, hoặc để trống cho model đa ngôn ngữ")),
             };
             let (src, size) = if is_url {
                 (Source::Archive { url: source.into() }, 0)
@@ -537,7 +542,7 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
                 let (files, bytes) = download::hf_list_files(source)?;
                 (Source::Hf { repo: source.into(), files }, (bytes / 1_000_000) as u32)
             } else {
-                return Err("Nguồn không hợp lệ: repo Hugging Face (user/repo), URL gói nén hoặc thư mục".into());
+                return Err(t!("Nguồn không hợp lệ: repo Hugging Face (user/repo), URL gói nén hoặc thư mục"));
             };
             let entry = TranslationEntry {
                 id: id.clone(),
@@ -551,11 +556,11 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
             };
             if let Source::Local { path } = &entry.source {
                 download::translation(&entry, &mut |_, _| {})
-                    .map_err(|e| format!("Thư mục {path}: {e}"))?;
+                    .map_err(|e| t!("Thư mục {}: {}", path, e))?;
             }
             custom.translation.push(entry);
         }
-        _ => return Err("Loại model không hợp lệ".into()),
+        _ => return Err(t!("Loại model không hợp lệ")),
     }
     catalog::save_custom(&custom).map_err(|e| e.to_string())?;
     Ok(id)
@@ -575,7 +580,7 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
     let (w, c) = (ui.as_weak(), config.clone());
     ui.on_model_delete(move |id| {
         let r = delete_files(&id);
-        set_job(&id, r.err().map(|e| Job { progress: 0, error: format!("Lỗi: {e}"), busy: false }));
+        set_job(&id, r.err().map(|e| Job { progress: 0, error: t!("Lỗi: {}", e), busy: false }));
         if let Some(ui) = w.upgrade() {
             refresh(&ui, &c);
         }
@@ -620,7 +625,7 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
     ui.on_add_model(move |kind, name, source, langs| {
         if let Some(ui) = w.upgrade() {
             ui.set_add_error(false);
-            ui.set_add_message("Đang kiểm tra...".into());
+            ui.set_add_message(t!("Đang kiểm tra...").into());
         }
         let (kind, name, source, langs) = (kind.to_string(), name.to_string(), source.to_string(), langs.to_string());
         let (w, c) = (w.clone(), c.clone());
@@ -635,7 +640,7 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
                         ui.set_add_source(SharedString::default());
                         ui.set_add_langs(SharedString::default());
                         ui.set_add_error(false);
-                        ui.set_add_message(SharedString::from(format!("Đã thêm «{name}». Bấm Tải về nếu cần.")));
+                        ui.set_add_message(SharedString::from(t!("Đã thêm «{}». Bấm Tải về nếu cần.", name)));
                     }
                     Err(e) => {
                         ui.set_add_error(true);
@@ -670,7 +675,7 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
         let start = save_dir(&c);
         let (w, c) = (w.clone(), c.clone());
         std::thread::spawn(move || {
-            let r = pick_path(true, "Chọn thư mục lưu phụ đề", &start);
+            let r = pick_path(true, &t!("Chọn thư mục lưu phụ đề"), &start);
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = w.upgrade() else { return };
                 match r {
@@ -694,8 +699,8 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
         let whisper = kind.as_str() == "whisper";
         let w = w.clone();
         std::thread::spawn(move || {
-            let title = if whisper { "Chọn file model Whisper (.bin)" } else { "Chọn thư mục model" };
-            let r = pick_path(!whisper, title, &home());
+            let title = if whisper { t!("Chọn file model Whisper (.bin)") } else { t!("Chọn thư mục model") };
+            let r = pick_path(!whisper, &title, &home());
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = w.upgrade() else { return };
                 match r {

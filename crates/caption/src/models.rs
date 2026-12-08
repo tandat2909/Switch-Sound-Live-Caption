@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use switch_sound_core::t;
 
 /// Linux: ~/.local/share/switch-sound/models ($XDG_DATA_HOME),
 /// Windows: %LOCALAPPDATA%\switch-sound\models, macOS: ~/Library/Application Support/switch-sound/models.
@@ -46,6 +47,8 @@ pub enum Engine {
     /// chữ tạm được nhận dạng lại theo đoạn đang nói, chốt khi hết câu.
     #[serde(rename = "zipformer-offline")]
     ZipformerOffline,
+    /// Nhận dạng qua AI API (OpenAI / Groq…): mục ảo, chỉ có khi đã chọn nhà cung cấp trong Cài đặt > AI API.
+    Api,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -108,7 +111,7 @@ pub fn builtin_speech() -> Vec<SpeechEntry> {
     vec![
         SpeechEntry {
             id: "en".into(),
-            label: "Tiếng Anh (Zipformer streaming)".into(),
+            label: t!("Tiếng Anh (Zipformer streaming)"),
             engine: Engine::Zipformer,
             langs: "en".into(),
             source: Source::Archive { url: format!("{ASR}/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2") },
@@ -117,7 +120,7 @@ pub fn builtin_speech() -> Vec<SpeechEntry> {
         },
         SpeechEntry {
             id: "multi".into(),
-            label: "Tiếng Việt / đa ngôn ngữ (Zipformer streaming)".into(),
+            label: t!("Tiếng Việt / đa ngôn ngữ (Zipformer streaming)"),
             engine: Engine::Zipformer,
             langs: "vi,en,zh,ja,ru,th,id,ar".into(),
             source: Source::Archive {
@@ -128,7 +131,7 @@ pub fn builtin_speech() -> Vec<SpeechEntry> {
         },
         SpeechEntry {
             id: "viet-asr".into(),
-            label: "Tiếng Việt · viet-asr (Zipformer, có dấu câu)".into(),
+            label: t!("Tiếng Việt · viet-asr (Zipformer, có dấu câu)"),
             engine: Engine::ZipformerOffline,
             langs: "vi".into(),
             // github.com/dangvansam/viet-asr — Apache-2.0 (mã nguồn và model).
@@ -139,11 +142,11 @@ pub fn builtin_speech() -> Vec<SpeechEntry> {
             size_mb: 82,
             builtin: true,
         },
-        whisper("whisper-base", "Whisper base (đa ngôn ngữ, nhẹ)", "ggml-base.bin", 142),
-        whisper("whisper-small", "Whisper small (đa ngôn ngữ, chính xác hơn)", "ggml-small.bin", 466),
+        whisper("whisper-base", &t!("Whisper base (đa ngôn ngữ, nhẹ)"), "ggml-base.bin", 142),
+        whisper("whisper-small", &t!("Whisper small (đa ngôn ngữ, chính xác hơn)"), "ggml-small.bin", 466),
         whisper(
             "whisper-large-v3-turbo",
-            "Whisper large-v3-turbo Q5 (chính xác nhất, nên dùng GPU)",
+            &t!("Whisper large-v3-turbo Q5 (chính xác nhất, nên dùng GPU)"),
             "ggml-large-v3-turbo-q5_0.bin",
             574,
         ),
@@ -181,7 +184,7 @@ pub fn builtin_translation() -> Vec<TranslationEntry> {
     vec![
         TranslationEntry {
             id: "opus-mt-en-vi".into(),
-            label: "Opus-MT Anh → Việt".into(),
+            label: t!("Opus-MT Anh → Việt"),
             kind: TranslateKind::Pair,
             src: Some("en".into()),
             tgt: Some("vi".into()),
@@ -191,7 +194,7 @@ pub fn builtin_translation() -> Vec<TranslationEntry> {
         },
         TranslationEntry {
             id: "opus-mt-vi-en".into(),
-            label: "Opus-MT Việt → Anh".into(),
+            label: t!("Opus-MT Việt → Anh"),
             kind: TranslateKind::Pair,
             src: Some("vi".into()),
             tgt: Some("en".into()),
@@ -201,7 +204,7 @@ pub fn builtin_translation() -> Vec<TranslationEntry> {
         },
         TranslationEntry {
             id: "m2m100-418m".into(),
-            label: "M2M100 418M (~100 ngôn ngữ)".into(),
+            label: t!("M2M100 418M (~100 ngôn ngữ)"),
             kind: TranslateKind::M2m100,
             src: None,
             tgt: None,
@@ -232,6 +235,17 @@ pub fn save_custom(c: &Custom) -> std::io::Result<()> {
 pub fn speech_models() -> Vec<SpeechEntry> {
     let mut v = builtin_speech();
     v.extend(load_custom().speech);
+    if let Some(r) = crate::ai_bridge::get().stt {
+        v.push(SpeechEntry {
+            id: crate::ai_bridge::API_MODEL_ID.into(),
+            label: format!("AI API · {}", r.name),
+            engine: Engine::Api,
+            langs: "auto".into(),
+            source: Source::Local { path: String::new() },
+            size_mb: 0,
+            builtin: true,
+        });
+    }
     v
 }
 
@@ -317,6 +331,7 @@ impl SpeechEntry {
         match self.engine {
             Engine::Zipformer | Engine::ZipformerOffline => is_speech_dir(&self.path()),
             Engine::Whisper => self.whisper_file().is_some(),
+            Engine::Api => crate::ai_bridge::get().stt.is_some(),
         }
     }
 

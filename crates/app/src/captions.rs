@@ -9,7 +9,7 @@ use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use switch_sound_caption::models::{self as catalog, TRANSLATE_TARGETS};
 use switch_sound_caption::session::{Session, SessionEvent, Status};
 use switch_sound_caption::transcript::clock;
-use switch_sound_core::{CaptionStyle, Config};
+use switch_sound_core::{t, CaptionStyle, Config};
 
 use crate::commands::SharedConfig;
 use crate::window_kind::{create_as, WinKind};
@@ -46,8 +46,26 @@ thread_local! {
     static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
 }
 
+/// Chép chữ vào clipboard (giữ clipboard sống vì trên X11 nội dung do chính tiến trình phục vụ).
+pub fn copy_text(text: String) -> bool {
+    CLIPBOARD.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.is_none() {
+            *c = arboard::Clipboard::new().ok();
+        }
+        c.as_mut().map(|c| c.set_text(text).is_ok()).unwrap_or(false)
+    })
+}
+
+/// Tên nguồn và bản ghi phụ đề hiện tại của luồng (nếu cửa sổ phụ đề đang mở).
+pub fn transcript_of(stream: u32) -> Option<(String, switch_sound_caption::transcript::Transcript)> {
+    OPEN.with(|o| {
+        o.borrow().get(&stream).map(|e| (e.window.get_source_name().to_string(), e.session.transcript()))
+    })
+}
+
 fn translate_options() -> Vec<SharedString> {
-    std::iter::once("Không dịch".into())
+    std::iter::once(SharedString::from(t!("Không dịch")))
         .chain(TRANSLATE_TARGETS.iter().map(|(_, n)| SharedString::from(*n)))
         .collect()
 }
@@ -167,6 +185,7 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
         c.caption_translate = code;
         let _ = c.save();
     });
+    window.on_summarize(move || crate::summary_window::open(stream));
     window.on_copy_all(move || {
         with(stream, |e| {
             let text = e.session.transcript().to_text();
@@ -177,7 +196,7 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
                 }
                 c.as_mut().map(|c| c.set_text(text).is_ok()).unwrap_or(false)
             });
-            e.window.set_notice(if ok { "Đã sao chép toàn bộ phụ đề" } else { "Không truy cập được clipboard" }.into());
+            e.window.set_notice(if ok { t!("Đã sao chép toàn bộ phụ đề") } else { t!("Không truy cập được clipboard") }.into());
         });
     });
     let cfg = config.clone();
@@ -186,15 +205,15 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
         with(stream, |e| {
             let t = e.session.transcript();
             if t.lines.is_empty() {
-                e.window.set_notice("Chưa có câu nào để lưu".into());
+                e.window.set_notice(t!("Chưa có câu nào để lưu").into());
                 return;
             }
             let msg = match t.save(&dir) {
-                Ok(p) => format!(
+                Ok(p) => t!(
                     "Đã lưu {} (+ .srt)",
                     p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
                 ),
-                Err(err) => format!("Không lưu được: {err}"),
+                Err(err) => t!("Không lưu được: {}", err),
             };
             e.window.set_notice(msg.into());
         });
@@ -243,7 +262,7 @@ fn model_options(speech: &[catalog::SpeechEntry], current: &str) -> (Vec<SharedS
             if m.is_installed() {
                 SharedString::from(format!("{}{gpu}", m.label))
             } else {
-                SharedString::from(format!("{} — chưa tải ({} MB){gpu}", m.label, m.size_mb))
+                SharedString::from(t!("{} — chưa tải ({} MB){}", m.label, m.size_mb, gpu))
             }
         })
         .collect();
@@ -508,11 +527,11 @@ fn apply(e: &mut Entry, ev: SessionEvent) {
     match ev {
         SessionEvent::Status(s) => {
             let (kind, text, progress) = match s {
-                Status::Downloading { what, percent } => ("download", format!("Đang tải {what}... {percent}%"), percent as i32),
-                Status::LoadingModel => ("loading", "Đang nạp model nhận dạng...".into(), -1),
-                Status::Listening { device } => ("listen", format!("Đang nghe · {device}"), -1),
-                Status::SourceGone => ("gone", "Nguồn đã ngừng phát — phụ đề vẫn được giữ để sao chép / lưu".into(), -1),
-                Status::Error(e) => ("error", format!("Lỗi: {e}"), -1),
+                Status::Downloading { what, percent } => ("download", t!("Đang tải {}... {}%", what, percent), percent as i32),
+                Status::LoadingModel => ("loading", t!("Đang nạp model nhận dạng..."), -1),
+                Status::Listening { device } => ("listen", t!("Đang nghe · {}", device), -1),
+                Status::SourceGone => ("gone", t!("Nguồn đã ngừng phát — phụ đề vẫn được giữ để sao chép / lưu"), -1),
+                Status::Error(e) => ("error", t!("Lỗi: {}", e), -1),
             };
             win.set_status_kind(kind.into());
             win.set_status_text(text.into());

@@ -11,5 +11,5 @@ pub(super) fn run(
     _tx: &Sender<CaptureEvent>,
     _stop: &AtomicBool,
 ) -> Result<(), String> {
-    Err(format!("chưa hỗ trợ thu âm từng luồng trên {}", std::env::consts::OS))
+    Err(switch_sound_core::t!("chưa hỗ trợ thu âm từng luồng trên {}", std::env::consts::OS))
 }
