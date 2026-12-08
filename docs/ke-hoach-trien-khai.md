@@ -33,7 +33,7 @@ Ba mục lớn:
 - **Linux**: giữ nguyên (PipeWire / PulseAudio).
 - **Windows**:
   - Đổi thiết bị phát cho từng app qua API không công khai `IAudioPolicyConfig` (EarTrumpet, SoundSwitch đang dùng), từ Windows 10 1803.
-  - **Không có** sẵn "một app phát ra nhiều thiết bị": phải thu âm (loopback) rồi phát lại ra thiết bị thứ hai, nên trễ khoảng 20–50 ms.
+  - **Không có** sẵn "một app phát ra nhiều thiết bị": phải thu âm (loopback) rồi phát lại ra thiết bị thứ hai, nên trễ khoảng 20–50 ms. Đã làm: xem mục 1.5.
 - **macOS**:
   - Không có API đổi thiết bị cho từng app.
   - Cách khả thi không cần driver: **Core Audio Tap** (macOS 14.2+). Thu âm app, tắt tiếng bản gốc, phát lại ra thiết bị chọn. Cách này cũng làm được phát ra nhiều thiết bị.
@@ -84,26 +84,57 @@ trait MediaInfo { fn sessions(&self) -> Vec<MediaSession>; }                    
 
 ### 1.5 Tiến độ Windows (giai đoạn 4)
 
-> Cập nhật 2026-12-09. Code đã viết trên nhánh `feat/windows`; **chưa build / chạy trên máy Windows thật**.
+> Cập nhật 2026-12-09. Code đã viết trên nhánh `feat/windows` (PR #8) và `feat/windows-multidevice` (phát ra nhiều thiết bị); **chưa build / chạy trên máy Windows thật**.
 
 | Phần | File | Trạng thái |
 |---|---|---|
 | Backend WASAPI: thiết bị, âm lượng / tắt tiếng thiết bị, thiết bị mặc định (`IPolicyConfig`), luồng = phiên âm thanh, âm lượng / tắt tiếng luồng, chuyển app sang thiết bị khác (`IAudioPolicyConfigFactory`), theo dõi thay đổi (hỏi lại mỗi 500 ms) | `crates/core/src/backend/wasapi.rs`, `wasapi_util.rs` | Đã viết. `cargo check --target x86_64-pc-windows-gnu` cho `core` + `cli` qua; phần thuần có test chạy trên Linux |
-| `Caps` Windows: `per_app_route`, `stream_volume`, `set_default`, `per_stream_capture` bật; `multi_device`, `jack_detect`, `port_switch` tắt | `wasapi.rs` | Đã viết. Giao diện **chưa đọc** `capabilities()` để ẩn tính năng (chọn nhiều thiết bị trên Windows sẽ báo lỗi "chưa hỗ trợ") |
+| `Caps` Windows: `per_app_route`, `stream_volume`, `set_default`, `per_stream_capture`, `multi_device` bật; `jack_detect`, `port_switch` tắt | `wasapi.rs` | Đã viết. Giao diện đọc `capabilities()` để ẩn tính năng (PR #9) |
 | Thu âm từng app cho phụ đề: process loopback, f32 mono 16 kHz | `crates/caption/src/capture/wasapi.rs`, `convert.rs` | Đã viết, kiểm tra kiểu bằng crate tạm (crate `caption` không build chéo được vì thư viện C++) |
 | Tên bài / ảnh bìa: SMTC | `crates/app/src/media/smtc.rs`, `smtc_match.rs` | Đã viết, kiểm tra kiểu bằng crate tạm. Không nhớ thiết bị theo tab |
 | Icon khay: crate `tray-icon` (chuột trái mở / ẩn, chuột phải mở `TrayPopup`) | `crates/app/src/tray_win.rs` | Đã viết, kiểm tra kiểu bằng crate tạm (Slint giả) |
 | Phụ thuộc chỉ của Linux (`libpulse`, `zbus`) không kéo vào bản Windows; Whisper giữ Vulkan; GPU = có `vulkan-1.dll` | `Cargo.toml` các crate, `caption/src/gpu.rs` | Đã làm |
 | Không mở cửa sổ console (subsystem windows, `CREATE_NO_WINDOW` cho tiến trình Whisper / dịch) | `app/src/main.rs`, `caption/src/lib.rs` | Đã làm |
 | Script build + đóng gói: kiểm tra công cụ, `cargo build --release`, gom file vào `dist\switch-sound-windows-x64\`, `.zip`, trình cài đặt NSIS | `build-windows.ps1`, `packaging/windows/switch-sound.nsi` | Đã viết; script NSIS đã thử biên dịch bằng `makensis` trên Linux, script PowerShell đã kiểm tra cú pháp |
-| Phát ra nhiều thiết bị (thu lại + phát lại ở chế độ người dùng), nhận VB-Cable / Voicemeeter | | **Chưa làm** |
-| Giao diện ẩn tính năng theo `capabilities()` | `crates/app` | **Chưa làm** |
+| Phát ra nhiều thiết bị (thu lại + phát lại ở chế độ người dùng), nhận VB-Cable / Voicemeeter | `crates/core/src/backend/wasapi_route.rs`, `wasapi_mix.rs`, `wasapi.rs` | Đã viết (nhánh `feat/windows-multidevice`), `cargo check --target x86_64-pc-windows-gnu` qua; phần thuần (đệm, bù lệch đồng hồ, đổi định dạng, chọn nơi đỗ) có test chạy trên Linux. **Chưa chạy trên máy Windows** |
+| Giao diện ẩn tính năng theo `capabilities()` | `crates/app` | Đã làm (PR #9) |
+
+**Phát ra nhiều thiết bị trên Windows** (quyết định 3, mục 5):
+
+- Giả lập `module-combine-sink` như bản macOS: `load_module` tạo một *thiết bị gộp ảo* (index từ `COMBO_INDEX_BASE`, có `combo_members`), hiện trong `devices()`, gỡ bằng `unload_module` / `routing::cleanup_combos`. `routing.rs` và `engine.rs` không đổi.
+- `move_stream` vào thiết bị gộp: mở một luồng làm việc riêng cho ứng dụng đó (COM riêng, dừng và `join` khi gỡ route / thoát app):
+  - **Thu** bằng process loopback (`AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`, kèm tiến trình con), xin f32 stereo cùng tần số với thiết bị phát đầu, Windows tự chuyển (`AUTOCONVERTPCM`); không được thì PCM 16 bit stereo 44,1 / 48 kHz.
+  - **Phát** ra từng thiết bị bằng `IAudioClient` chế độ shared (f32 stereo + `AUTOCONVERTPCM`; không được thì theo định dạng chung của thiết bị, tự đổi kênh / kiểu mẫu). Giữ sẵn khoảng 20 ms (ít nhất 2 chu kỳ thiết bị) trong buffer của thiết bị.
+  - **Đệm chống giật** cho mỗi thiết bị: chờ đủ 20 ms rồi mới phát; bù lệch đồng hồ bằng resample thích ứng (nội suy tuyến tính, lệch tối đa ±0,5% — đồng hồ card thật lệch cỡ 0,01–0,02%); quá 200 ms thì bỏ phần cũ; cạn thì phát im lặng rồi chờ đủ lại.
+  - Thiết bị bị rút ra: bỏ thiết bị đó, các thiết bị khác phát tiếp; không còn thiết bị nào thì route dừng, ứng dụng về thiết bị cũ, watcher áp lại quy tắc.
+- **Tắt bản gốc**: process loopback thu *sau* âm lượng / tắt tiếng của phiên (Volume Mixer) — người dùng OBS báo "Application Audio Capture" nhỏ đi khi hạ âm lượng app trong Volume Mixer ([OBS forum](https://obsproject.com/forum/threads/bypass-windows-volume-level-in-capture.176825/)); tắt tiếng thiết bị cũng làm loopback im trên một số driver Windows 11 ([OBS forum](https://obsproject.com/forum/threads/how-to-make-obs-capture-full-windows-volume-despite-muted.162766/), [Intel forum](https://community.intel.com/t5/Graphics/Intel-SST-audio-device-driver-behaviour-on-mute-unmute/m-p/1629268)). Vì vậy **không** tắt tiếng phiên / thiết bị, mà đổi thiết bị riêng của ứng dụng (cùng API `IAudioPolicyConfigFactory` như chuyển một thiết bị) sang:
+  1. **Nơi đỗ không ra loa**: VB-Cable ("CABLE Input", cả CABLE-A/B, Hi-Fi Cable) nếu máy đã cài; hoặc thiết bị chỉ định bằng biến môi trường `SWITCH_SOUND_PARK_DEVICE` (id endpoint hoặc một phần tên, VD `voicemeeter aux`). Mọi thiết bị chọn đều nhận bản sao của Switch Sound nên **khớp nhau**, cả âm thanh chậm khoảng 20–50 ms. Voicemeeter không tự chọn vì nó thường trộn đầu vào ra loa thật (bus A1): chỉ dùng khi người dùng chỉ định (và đã tắt bus ra loa của đầu vào đó).
+  2. **Không có nơi đỗ**: bản gốc phát thẳng ra thiết bị đầu tiên (không trễ), các thiết bị còn lại nhận bản sao chậm hơn khoảng 20–50 ms (hai loa cùng phòng nghe hơi vọng; tai nghe + loa ở hai phòng thì không sao). Không đẩy bản gốc sang một thiết bị thật khác vì có thể phát ra loa người dùng không chọn.
+  - Gỡ route (chọn lại một thiết bị, gỡ thiết bị gộp, thoát app / CLI bình thường): đặt lại thiết bị riêng của ứng dụng như trước khi route.
+  - Thu loopback của chính endpoint VB-Cable (khi Windows không có process loopback) chỉ dùng làm dự phòng; cách này thu chung mọi ứng dụng đang phát vào cable.
+- Hạn chế:
+  - App Switch Sound bị kill / crash khi đang đỗ bản gốc vào VB-Cable: Windows **nhớ** thiết bị riêng của ứng dụng, nên ứng dụng vẫn phát vào VB-Cable (im lặng) cho tới khi người dùng chọn lại thiết bị trong Switch Sound hoặc Cài đặt > Âm thanh > Volume mixer. CLI `move` nhiều thiết bị chờ Enter để thoát đúng cách (Ctrl+C thì không kịp trả lại).
+  - Âm lượng / tắt tiếng thiết bị gộp chưa có (chỉnh từng thiết bị thành viên); âm lượng luồng vẫn chỉnh được (áp lên phiên, trước khi thu).
+  - App tự chọn thiết bị trong cài đặt riêng của nó (không theo "mặc định") thì không đổi được nơi phát bản gốc: nghe cả bản gốc lẫn bản sao.
+  - Mỗi ứng dụng một luồng làm việc; trình duyệt chỉ có một tiến trình âm thanh cho mọi tab.
 
 Cần làm trên máy Windows thật:
 
 - Build đủ workspace bằng `build-windows.ps1` (sherpa-onnx, CTranslate2, whisper.cpp + Vulkan với MSVC); sửa lỗi build nếu có.
 - Kiểm tra từng tính năng: chuyển thiết bị theo app, thiết bị mặc định, âm lượng / tắt tiếng, phụ đề (process loopback), SMTC, icon khay, popup khay (vị trí theo DPI), phụ đề nổi.
 - Kiểm tra IID của `IAudioPolicyConfigFactory` trên Windows 10 (trước và sau 21H2) và Windows 11.
+- **Phát ra nhiều thiết bị** (bật `SWITCH_SOUND_DEBUG=1` để xem log mức đệm / bù lệch mỗi 10 giây):
+  1. Chưa cài VB-Cable: phát nhạc (Spotify / trình duyệt), chọn 2 thiết bị (VD: loa máy + tai nghe Bluetooth) trong popup khay. Nghe được ở cả hai; thiết bị đầu phát thẳng, thiết bị sau chậm hơn chút. Danh sách luồng hiện ứng dụng ở thiết bị gộp, không hiện luồng của chính Switch Sound.
+  2. Cài VB-Cable (vb-audio.com/Cable), khởi động lại app, làm lại bước 1: bản gốc vào "CABLE Input" (Cài đặt > Âm thanh > Volume mixer thấy app ở CABLE Input), cả hai thiết bị phát khớp nhau, không vọng; ước lượng độ trễ so với hình (video YouTube) — mong đợi dưới khoảng 50 ms.
+  3. Để chạy 30 phút: không rè / ngắt quãng; log `bù` nằm trong khoảng nhỏ (dưới ±0,05%), `underruns` / `dropped` không tăng đều.
+  4. Chọn lại một thiết bị: ứng dụng chuyển thẳng, hết bản sao; kiểm tra trong Volume mixer app không còn ở CABLE Input.
+  5. Rút một thiết bị (tắt tai nghe Bluetooth) khi đang phát ra hai thiết bị: thiết bị còn lại phát tiếp, quy tắc áp lại khi cắm lại.
+  6. Tắt ứng dụng đang được phát ra nhiều thiết bị: sau vài giây route tự gỡ, không còn luồng làm việc (Task Manager > Chi tiết, thêm cột Threads: số luồng của `switch-sound-gui.exe` trở lại như trước).
+  7. Thoát Switch Sound khi đang phát ra nhiều thiết bị: ứng dụng về thiết bị cũ, còn nghe được.
+  8. CLI: `switch-sound move spotify "loa+tai"` giữ chạy, Enter thì ứng dụng về thiết bị cũ.
+  9. Thiết bị khác tần số (44,1 kHz và 48 kHz), thiết bị 5.1 / 7.1, thiết bị mono (headset Bluetooth chế độ gọi): đều phát được, đúng tốc độ.
+  10. Voicemeeter: `set SWITCH_SOUND_PARK_DEVICE=voicemeeter aux` trước khi mở app (đã tắt bus ra loa của đầu vào AUX): bản gốc vào Voicemeeter AUX, không nghe trùng.
+  11. Thử phụ đề trên ứng dụng đang phát ra nhiều thiết bị (hai process loopback cùng một tiến trình).
 - Cài / gỡ bằng trình cài đặt, khởi động cùng Windows, cảnh báo SmartScreen.
 
 ---
@@ -222,7 +253,7 @@ Tóm tắt không dừng ở một đoạn văn, mà ra **checklist hoặc đề
 | 2 | **AI API**: interface, 4 adapter, tab cài đặt, keychain, dịch phụ đề bằng LLM (streaming) — **xong** (PR #6) | 1–1,5 tuần |
 | 3 | AI nhận dạng giọng nói: theo câu, rồi realtime — **xong phần theo câu** (VAD + `/audio/transcriptions`, PR #6); realtime (WebSocket: OpenAI Realtime, Gemini Live) **chưa làm** | 1 tuần |
 | 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` — **xong** (PR #6) | 1 tuần |
-| 4 | **Windows**: backend WASAPI, process loopback, SMTC, trình cài đặt (NSIS) — **đã viết code** (PR #8), *chờ kiểm tra trên máy Windows (mục 1.5)*; phát ra nhiều thiết bị trên Windows chưa làm | 1,5–2 tuần |
+| 4 | **Windows**: backend WASAPI, process loopback, SMTC, trình cài đặt (NSIS) — **đã viết code** (PR #8); phát ra nhiều thiết bị (thu lại + phát lại, đỗ bản gốc vào VB-Cable nếu có) — **đã viết code** (nhánh `feat/windows-multidevice`); *chờ kiểm tra trên máy Windows (mục 1.5)* | 1,5–2 tuần |
 | 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký ad-hoc — **đã viết code** (PR #10), *chờ build và kiểm tra trên máy Mac (mục 6)* | 2 tuần |
 
 Lý do sắp xếp:
