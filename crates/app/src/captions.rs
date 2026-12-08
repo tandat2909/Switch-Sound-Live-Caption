@@ -22,7 +22,13 @@ struct Entry {
     /// Câu vừa chốt (cho phụ đề nổi).
     last_final: String,
     last_index: Option<usize>,
+    /// Số dòng cũ đã bỏ khỏi giao diện (chỉ giữ MAX_UI_LINES dòng cuối; bản ghi đầy đủ vẫn ở Session).
+    dropped: usize,
 }
+
+/// Số dòng phụ đề tối đa giữ trong cửa sổ, để phiên chạy nhiều giờ không làm RAM / giao diện phình ra.
+/// Sao chép / lưu file vẫn dùng bản ghi đầy đủ của Session.
+const MAX_UI_LINES: usize = 500;
 
 /// Phụ đề nổi: khung chữ không viền, luôn nằm trên, kéo thả được.
 struct Overlay {
@@ -197,8 +203,11 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
     window.on_open_folder(move || crate::settings_page::open_path(&crate::settings_page::save_dir(&cfg)));
     let l = lines.clone();
     window.on_clear(move || {
-        with(stream, |e| {
+        OPEN.with(|o| {
+            let mut o = o.borrow_mut();
+            let Some(e) = o.get_mut(&stream) else { return };
             e.session.clear();
+            e.dropped = 0;
             l.set_vec(Vec::new());
             e.window.set_line_count(0);
             e.window.set_partial("".into());
@@ -221,7 +230,7 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
         eprintln!("không hiện được cửa sổ phụ đề: {e}");
     }
     OPEN.with(|o| {
-        o.borrow_mut().insert(stream, Entry { window, session, overlay: None, last_final: String::new(), last_index: None })
+        o.borrow_mut().insert(stream, Entry { window, session, overlay: None, last_final: String::new(), last_index: None, dropped: 0 })
     });
 }
 
@@ -488,11 +497,12 @@ fn apply_stream(stream: u32, ev: SessionEvent) {
                 ov.window.set_text(e.last_final.as_str().into());
             }
         }
-        apply(&e.window, ev);
+        apply(e, ev);
     });
 }
 
-fn apply(win: &CaptionWindow, ev: SessionEvent) {
+fn apply(e: &mut Entry, ev: SessionEvent) {
+    let win = &e.window;
     let lines = win.get_lines();
     let Some(vm) = lines.as_any().downcast_ref::<VecModel<CaptionLine>>() else { return };
     match ev {
@@ -517,20 +527,27 @@ fn apply(win: &CaptionWindow, ev: SessionEvent) {
                 pending: translating,
                 failed: false,
             };
-            // index khớp vị trí trong bản ghi (bản ghi có thể vừa bị xoá).
-            if index >= vm.row_count() {
+            // index là vị trí trong bản ghi đầy đủ; giao diện đã bỏ `dropped` dòng đầu.
+            let Some(ui) = index.checked_sub(e.dropped) else { return };
+            if ui >= vm.row_count() {
                 vm.push(row);
+                if vm.row_count() > MAX_UI_LINES {
+                    vm.remove(0);
+                    e.dropped += 1;
+                }
             } else {
-                vm.set_row_data(index, row);
+                vm.set_row_data(ui, row);
             }
-            win.set_line_count(vm.row_count() as i32);
+            // Bộ đếm tăng dần để giao diện tự cuộn xuống cuối (số dòng đã đứng yên khi chạm giới hạn).
+            win.set_line_count(index as i32 + 1);
         }
         SessionEvent::Translation { index, text, failed } => {
-            if let Some(mut row) = vm.row_data(index) {
+            let Some(ui) = index.checked_sub(e.dropped) else { return };
+            if let Some(mut row) = vm.row_data(ui) {
                 row.translation = text.into();
                 row.pending = false;
                 row.failed = failed;
-                vm.set_row_data(index, row);
+                vm.set_row_data(ui, row);
                 // Bản dịch làm câu cao thêm: cuộn lại xuống cuối.
                 win.set_line_count(win.get_line_count() + 1);
             }
