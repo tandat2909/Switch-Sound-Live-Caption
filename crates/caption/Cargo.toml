@@ -18,6 +18,11 @@ tar = "0.4"
 flate2 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
+[dev-dependencies]
+# Máy chủ WebSocket giả cho test nhận dạng realtime (chạy offline).
+tungstenite = "0.28"
+base64 = "0.22"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libpulse-binding.workspace = true
 

@@ -106,7 +106,7 @@ fn run(stream: u32) {
         w.set_status(t!("Chưa chọn AI để tóm tắt: vào Cài đặt > AI API > \"Dùng AI cho\".").into());
         return;
     };
-    let Some(ep) = crate::ai_page::endpoint(&snapshot, &id, false) else {
+    let Some(ep) = crate::ai_page::endpoint(&snapshot, &id, false, false) else {
         w.set_error(true);
         w.set_status(t!("Nhà cung cấp AI chưa được cấu hình.").into());
         return;

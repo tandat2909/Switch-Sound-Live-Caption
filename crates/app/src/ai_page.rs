@@ -34,12 +34,19 @@ fn initial(name: &str) -> String {
     name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()
 }
 
-/// Điểm kết nối cho nhà cung cấp `id` theo cấu hình + key đã lưu. `stt`: dùng model nhận dạng.
-pub fn endpoint(cfg: &switch_sound_core::Config, id: &str, stt: bool) -> Option<Endpoint> {
+/// Điểm kết nối cho nhà cung cấp `id` theo cấu hình + key đã lưu. `stt`: dùng model nhận dạng
+/// (`realtime`: nhận dạng realtime qua WebSocket, model mặc định khác).
+pub fn endpoint(cfg: &switch_sound_core::Config, id: &str, stt: bool, realtime: bool) -> Option<Endpoint> {
     let info = ai::by_id(id)?;
     let pc = cfg.ai.provider(id)?;
     let model = if stt {
-        if pc.stt_model.is_empty() { "whisper-1".to_string() } else { pc.stt_model.clone() }
+        if !pc.stt_model.is_empty() {
+            pc.stt_model.clone()
+        } else if realtime {
+            ai::realtime::DEFAULT_MODEL.to_string()
+        } else {
+            "whisper-1".to_string()
+        }
     } else if pc.model.is_empty() {
         info.default_model.to_string()
     } else {
@@ -65,14 +72,18 @@ pub fn endpoint(cfg: &switch_sound_core::Config, id: &str, stt: bool) -> Option<
 /// Truyền lựa chọn "dùng AI cho dịch / nhận dạng" sang crate phụ đề.
 pub fn apply_routes(config: &SharedConfig) {
     let cfg = config.lock().unwrap().clone();
+    // Realtime chỉ khi nhà cung cấp đang chọn hỗ trợ (cấu hình cũ / đổi nhà cung cấp -> theo câu).
+    let realtime = cfg.ai.stt_realtime
+        && cfg.ai.stt_with.as_deref().and_then(ai::by_id).is_some_and(|i| i.caps.stt_realtime);
     let route = |slot: &Option<String>, stt: bool| {
         let id = slot.as_deref()?;
         let info = ai::by_id(id)?;
-        Some(ai_bridge::Route { name: info.name.to_string(), endpoint: endpoint(&cfg, id, stt)? })
+        Some(ai_bridge::Route { name: info.name.to_string(), endpoint: endpoint(&cfg, id, stt, stt && realtime)? })
     };
     ai_bridge::set(ai_bridge::Routes {
         translate: route(&cfg.ai.translate_with, false),
         stt: route(&cfg.ai.stt_with, true),
+        stt_realtime: realtime,
     });
 }
 
@@ -83,6 +94,9 @@ fn caps_text(info: &ProviderInfo) -> String {
     }
     if info.caps.stt_file {
         v.push("STT");
+    }
+    if info.caps.stt_realtime {
+        v.push("Realtime");
     }
     if info.caps.json {
         v.push("JSON");
@@ -109,6 +123,20 @@ fn use_options(cfg: &switch_sound_core::Config, need: impl Fn(&ProviderInfo) -> 
             let model = cfg.ai.provider(info.id).map(|p| p.model.clone()).unwrap_or_default();
             let label = if model.is_empty() { info.name.to_string() } else { format!("{} · {model}", info.name) };
             v.push((Some(info.id.to_string()), label));
+        }
+    }
+    v
+}
+
+/// Các lựa chọn nhận dạng giọng nói: (nhà cung cấp, realtime, tên hiển thị). Nhà cung cấp hỗ trợ
+/// realtime có thêm mục "realtime (WebSocket)" ngay sau mục theo câu.
+fn stt_options(cfg: &switch_sound_core::Config, none_label: String) -> Vec<(Option<String>, bool, String)> {
+    let mut v = Vec::new();
+    for (id, label) in use_options(cfg, |i| i.caps.stt_file, none_label) {
+        let rt = id.as_deref().and_then(ai::by_id).filter(|i| i.caps.stt_realtime);
+        v.push((id.clone(), false, label));
+        if let Some(info) = rt {
+            v.push((id, true, t!("{} · realtime (WebSocket)", info.name)));
         }
     }
     v
@@ -162,8 +190,15 @@ pub fn refresh(ui: &AppWindow, config: &SharedConfig) {
 
     let tr = use_options(&cfg, |i| i.caps.chat, t!("Trên máy (Opus-MT / M2M100)"));
     set_select(&tr, &cfg.ai.translate_with, |m| ui.set_ai_translate_options(m), |i| ui.set_ai_translate_index(i));
-    let stt = use_options(&cfg, |i| i.caps.stt_file, t!("Không dùng"));
-    set_select(&stt, &cfg.ai.stt_with, |m| ui.set_ai_stt_options(m), |i| ui.set_ai_stt_index(i));
+    let stt = stt_options(&cfg, t!("Không dùng"));
+    let labels: Vec<SharedString> = stt.iter().map(|(_, _, l)| SharedString::from(l.as_str())).collect();
+    ui.set_ai_stt_options(ModelRc::new(VecModel::from(labels)));
+    let idx = stt
+        .iter()
+        .position(|(id, rt, _)| *id == cfg.ai.stt_with && *rt == cfg.ai.stt_realtime)
+        .or_else(|| stt.iter().position(|(id, _, _)| *id == cfg.ai.stt_with))
+        .unwrap_or(0);
+    ui.set_ai_stt_index(idx as i32);
     let sum = use_options(&cfg, |i| i.caps.chat, t!("Không dùng"));
     set_select(&sum, &cfg.ai.summary_with, |m| ui.set_ai_summary_options(m), |i| ui.set_ai_summary_index(i));
 }
@@ -425,12 +460,21 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
         {
             let mut cfg = c.lock().unwrap();
             let snapshot = cfg.clone();
-            let (opts, slot) = match kind.as_str() {
-                "translate" => (use_options(&snapshot, |i| i.caps.chat, String::new()), &mut cfg.ai.translate_with),
-                "stt" => (use_options(&snapshot, |i| i.caps.stt_file, String::new()), &mut cfg.ai.stt_with),
-                _ => (use_options(&snapshot, |i| i.caps.chat, String::new()), &mut cfg.ai.summary_with),
-            };
-            *slot = opts.get(index.max(0) as usize).and_then(|(id, _)| id.clone());
+            let pick = index.max(0) as usize;
+            if kind.as_str() == "stt" {
+                let (id, rt) = stt_options(&snapshot, String::new())
+                    .get(pick)
+                    .map(|(id, rt, _)| (id.clone(), *rt))
+                    .unwrap_or((None, false));
+                cfg.ai.stt_with = id;
+                cfg.ai.stt_realtime = rt;
+            } else {
+                let (opts, slot) = match kind.as_str() {
+                    "translate" => (use_options(&snapshot, |i| i.caps.chat, String::new()), &mut cfg.ai.translate_with),
+                    _ => (use_options(&snapshot, |i| i.caps.chat, String::new()), &mut cfg.ai.summary_with),
+                };
+                *slot = opts.get(pick).and_then(|(id, _)| id.clone());
+            }
             let _ = cfg.save();
         }
         apply_routes(&c);

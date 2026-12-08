@@ -6,6 +6,8 @@ use switch_sound_ai::Endpoint;
 
 /// Mã "model nhận dạng" ảo khi nhận dạng qua AI API.
 pub const API_MODEL_ID: &str = "ai-api";
+/// Mã "model nhận dạng" ảo khi nhận dạng realtime qua AI API (WebSocket).
+pub const REALTIME_MODEL_ID: &str = "ai-realtime";
 
 /// Một nhà cung cấp đã cấu hình, kèm tên hiển thị.
 #[derive(Clone, Debug)]
@@ -18,12 +20,15 @@ pub struct Route {
 pub struct Routes {
     /// Dịch phụ đề bằng LLM (None = dịch trên máy).
     pub translate: Option<Route>,
-    /// Nhận dạng giọng nói qua `/audio/transcriptions` (None = không có model "AI API").
+    /// Nhận dạng giọng nói qua AI API (None = không có model "AI API").
     pub stt: Option<Route>,
+    /// Nhận dạng realtime (WebSocket) thay vì theo câu (`/audio/transcriptions`).
+    /// Chỉ bật khi nhà cung cấp hỗ trợ; app đã kiểm tra trước khi đặt.
+    pub stt_realtime: bool,
 }
 
 fn cell() -> &'static RwLock<Routes> {
-    static R: RwLock<Routes> = RwLock::new(Routes { translate: None, stt: None });
+    static R: RwLock<Routes> = RwLock::new(Routes { translate: None, stt: None, stt_realtime: false });
     &R
 }
 

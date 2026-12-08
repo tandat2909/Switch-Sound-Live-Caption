@@ -214,6 +214,27 @@ Tóm tắt không dừng ở một đoạn văn, mà ra **checklist hoặc đề
 - **Phạm vi gửi đi**: toàn bộ phiên hoặc đoạn chọn. Phiên dài thì chia đoạn, tóm tắt từng đoạn rồi gộp (map-reduce), tránh vượt giới hạn ngữ cảnh của model.
 - **Khả năng nhà cung cấp**: chỉ nhà cung cấp có `chat` mới hiện. Model hỗ trợ JSON / structured output dùng để ra checklist chuẩn; model không hỗ trợ thì phân tích Markdown.
 
+### 2.5 Nhận dạng realtime qua WebSocket (OpenAI Realtime)
+
+Theo tài liệu chính thức (developers.openai.com/api/docs/guides/realtime-transcription, `realtime-websocket`,
+API reference "Realtime client events"), bản chính thức (GA), cập nhật 2026-12:
+
+| Bước | Chi tiết |
+|---|---|
+| Kết nối | `wss://api.openai.com/v1/realtime?intent=transcription`, header `Authorization: Bearer <key>`. Địa chỉ lấy từ `base_url` của nhà cung cấp (`https://` → `wss://`, `http://` → `ws://`), nên dùng được server tương thích |
+| Cấu hình phiên | `session.update` với `session.type = "transcription"`, `audio.input.format = {type: "audio/pcm", rate: 24000}`, `transcription = {model, language}`, `turn_detection = server_vad` (server tự cắt câu). Model mặc định `gpt-4o-transcribe` (ô "Model nhận dạng giọng nói" trống) |
+| Gửi âm thanh | `input_audio_buffer.append`, PCM16 mono 24 kHz little-endian, base64, gói ~100 ms. Âm thanh thu 16 kHz f32 được nội suy lên 24 kHz |
+| Nhận | `conversation.item.input_audio_transcription.delta` → chữ tạm; `.completed` → câu chốt; `input_audio_buffer.speech_started/stopped` → mốc thời gian câu (theo đồng hồ âm thanh của app); `error`, `...transcription.failed` → dòng lỗi dễ đọc |
+| Nguồn dừng | gửi `input_audio_buffer.commit`, chờ câu cuối tối đa 8 s |
+| Mất kết nối | báo một dòng lỗi, tự kết nối lại (chờ 2 s → 30 s) |
+| Model không có server VAD (`gpt-live-transcribe`, `gpt-realtime-whisper`) | `turn_detection: null`, `languages: [..]`; app tự chốt câu sau ~0,7 s im lặng hoặc 15 s nói liền |
+
+Giao thức beta cũ (`OpenAI-Beta: realtime=v1` + `transcription_session.update`) vẫn có trong code
+(`Protocol::Beta`) cho server tương thích chưa theo bản GA; app dùng bản GA.
+
+Bật: Cài đặt > AI API > kết nối OpenAI > "Dùng AI cho" > "Nhận dạng giọng nói bằng" chọn
+"OpenAI · realtime (WebSocket)"; trong cửa sổ phụ đề chọn model "AI API realtime · OpenAI".
+
 ---
 
 ## 3. Đa ngôn ngữ (tiếng Việt là gốc, tiếng Anh là bản dịch)
@@ -251,7 +272,7 @@ Tóm tắt không dừng ở một đoạn văn, mà ra **checklist hoặc đề
 | 0.5 | **Đa ngôn ngữ**: hạ tầng `@tr` / `t!()`, chuyển khoảng 330 chuỗi, chọn ngôn ngữ, bản tiếng Anh, kiểm tra bố cục — **xong** (PR #3, #5; `scripts/i18n.py check`) | 4–5 ngày |
 | 1 | Linux nhiều distro: glibc 2.28, AppImage, `.rpm`; script build tay cho từng nền tảng — **xong** (PR #7: `build-portable.sh`, `docker/Dockerfile.portable`) | 3–4 ngày |
 | 2 | **AI API**: interface, 4 adapter, tab cài đặt, keychain, dịch phụ đề bằng LLM (streaming) — **xong** (PR #6) | 1–1,5 tuần |
-| 3 | AI nhận dạng giọng nói: theo câu, rồi realtime — **xong phần theo câu** (VAD + `/audio/transcriptions`, PR #6); realtime (WebSocket: OpenAI Realtime, Gemini Live) **chưa làm** | 1 tuần |
+| 3 | AI nhận dạng giọng nói: theo câu, rồi realtime — **xong**: theo câu (VAD + `/audio/transcriptions`, PR #6); realtime qua WebSocket cho **OpenAI Realtime** (`crates/ai/src/realtime.rs`, engine `ApiRealtime` / model ảo `ai-realtime`, mục 2.5). *Chưa thử với OpenAI thật* (chỉ test với máy chủ giả); Gemini Live **chưa làm** | 1 tuần |
 | 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` — **xong** (PR #6) | 1 tuần |
 | 4 | **Windows**: backend WASAPI, process loopback, SMTC, trình cài đặt (NSIS) — **đã viết code** (PR #8); phát ra nhiều thiết bị (thu lại + phát lại, đỗ bản gốc vào VB-Cable nếu có) — **đã viết code** (nhánh `feat/windows-multidevice`); *chờ kiểm tra trên máy Windows (mục 1.5)* | 1,5–2 tuần |
 | 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký ad-hoc — **đã viết code** (PR #10), *chờ build và kiểm tra trên máy Mac (mục 6)* | 2 tuần |

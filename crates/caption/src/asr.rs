@@ -112,6 +112,7 @@ pub enum Transcriber {
     Whisper(Box<crate::whisper::WhisperEngine>),
     Offline(Box<crate::offline::OfflineEngine>),
     Api(Box<crate::api_stt::ApiEngine>),
+    Realtime(Box<crate::realtime_stt::RealtimeEngine>),
 }
 
 impl Transcriber {
@@ -131,6 +132,10 @@ impl Transcriber {
                 let route = crate::ai_bridge::get().stt.ok_or_else(|| switch_sound_core::t!("Chưa chọn nhà cung cấp AI để nhận dạng"))?;
                 Ok(Transcriber::Api(Box::new(crate::api_stt::ApiEngine::new(route.endpoint, None)?)))
             }
+            models::Engine::ApiRealtime => {
+                let route = crate::ai_bridge::get().stt.ok_or_else(|| switch_sound_core::t!("Chưa chọn nhà cung cấp AI để nhận dạng"))?;
+                Ok(Transcriber::Realtime(Box::new(crate::realtime_stt::RealtimeEngine::new(route.endpoint, None)?)))
+            }
         }
     }
 
@@ -140,6 +145,15 @@ impl Transcriber {
             Transcriber::Whisper(w) => w.accept(samples),
             Transcriber::Offline(o) => o.accept(samples),
             Transcriber::Api(a) => a.accept(samples),
+            Transcriber::Realtime(r) => r.accept(samples),
+        }
+    }
+
+    /// Sự kiện đến không theo nhịp âm thanh (nhận dạng realtime qua mạng). Gọi khi chờ âm thanh.
+    pub fn poll(&mut self) -> Vec<AsrEvent> {
+        match self {
+            Transcriber::Realtime(r) => r.poll(),
+            _ => Vec::new(),
         }
     }
 
@@ -149,6 +163,7 @@ impl Transcriber {
             Transcriber::Whisper(w) => w.flush(),
             Transcriber::Offline(o) => o.flush(),
             Transcriber::Api(a) => a.flush(),
+            Transcriber::Realtime(r) => r.flush(),
         }
     }
 
@@ -158,6 +173,7 @@ impl Transcriber {
             Transcriber::Whisper(w) => w.set_base(t),
             Transcriber::Offline(o) => o.set_base(t),
             Transcriber::Api(a) => a.set_base(t),
+            Transcriber::Realtime(r) => r.set_base(t),
         }
     }
 
