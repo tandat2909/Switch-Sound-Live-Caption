@@ -34,7 +34,7 @@ struct Resp {
 /// Tìm binary cạnh file chạy hiện tại (gói .deb: /usr/bin), rồi tới PATH.
 fn binary() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
-        let p = exe.with_file_name("switch-sound-translate");
+        let p = exe.with_file_name(format!("switch-sound-translate{}", std::env::consts::EXE_SUFFIX));
         if p.exists() {
             return p;
         }

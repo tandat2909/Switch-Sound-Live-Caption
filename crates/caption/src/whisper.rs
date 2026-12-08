@@ -13,7 +13,7 @@ use switch_sound_core::{i18n, t};
 
 fn binary() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
-        let p = exe.with_file_name("switch-sound-whisper");
+        let p = exe.with_file_name(format!("switch-sound-whisper{}", std::env::consts::EXE_SUFFIX));
         if p.exists() {
             return p;
         }
