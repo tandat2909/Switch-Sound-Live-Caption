@@ -96,11 +96,10 @@ pub fn app_key(s: &Stream) -> String {
 }
 
 impl Config {
+    /// Linux: ~/.config/switch-sound/config.json ($XDG_CONFIG_HOME),
+    /// Windows: %APPDATA%\switch-sound, macOS: ~/Library/Application Support/switch-sound.
     pub fn path() -> PathBuf {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .unwrap_or_else(|| PathBuf::from("."));
+        let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         base.join("switch-sound").join("config.json")
     }
 

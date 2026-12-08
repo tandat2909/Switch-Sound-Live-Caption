@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use switch_sound_core::{app_key, routing, Backend, Config, Stream};
+use switch_sound_core::{app_key, routing, AudioBackend, Backend, Config, Stream};
 
 pub type SharedConfig = Arc<Mutex<Config>>;
 

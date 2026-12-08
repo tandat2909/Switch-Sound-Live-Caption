@@ -6,12 +6,12 @@
 //! - worker: thực hiện lệnh của người dùng (chuyển thiết bị, âm lượng, ghim...).
 //!
 //! Các module:
-//! - `window_kind`: kiểu cửa sổ X11 (thường / popup / phụ đề nổi).
+//! - `window_kind`: kiểu cửa sổ (thường / popup / phụ đề nổi).
 //! - `commands`: lệnh từ UI và cách thực hiện.
 //! - `worker`: luồng nền watcher + worker.
 //! - `view_model`: dữ liệu lõi -> model Slint, nhóm luồng theo ứng dụng.
 //! - `callbacks`: nối callback của cửa sổ chính.
-//! - `tray`, `tray_popup`, `sni`: icon khay và popup chuyển nhanh.
+//! - `tray`, `tray_popup`, `sni`: icon khay và popup chuyển nhanh (khay mới có trên Linux).
 //! - `captions`: cửa sổ phụ đề và phụ đề nổi.
 //! - `media`: Media Session (MPRIS) — tên bài, ảnh bìa, nhớ thiết bị theo tab.
 //! - `settings_page`: trang Cài đặt (bộ xử lý, lưu trữ, model AI).
@@ -27,7 +27,12 @@ mod commands;
 mod i18n;
 mod media;
 mod settings_page;
+#[cfg(target_os = "linux")]
 mod sni;
+#[cfg(target_os = "linux")]
+mod tray;
+#[cfg(not(target_os = "linux"))]
+#[path = "tray_stub.rs"]
 mod tray;
 mod tray_popup;
 mod view_model;

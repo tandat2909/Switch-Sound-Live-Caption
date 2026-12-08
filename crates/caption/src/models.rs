@@ -5,12 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// ~/.local/share/switch-sound/models
+/// Linux: ~/.local/share/switch-sound/models ($XDG_DATA_HOME),
+/// Windows: %LOCALAPPDATA%\switch-sound\models, macOS: ~/Library/Application Support/switch-sound/models.
 pub fn models_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .unwrap_or_else(|| PathBuf::from("."));
+    let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join("switch-sound").join("models")
 }
 

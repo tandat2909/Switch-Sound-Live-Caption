@@ -1,6 +1,6 @@
 //! Áp dụng quy tắc tự động khi có sự kiện.
 
-use crate::backend::Backend;
+use crate::backend::{AudioBackend, Backend};
 use crate::config::{app_key, Config};
 use crate::error::Result;
 use crate::model::{DeviceKind, Stream};

@@ -1,7 +1,7 @@
 //! Định tuyến luồng tới một hoặc nhiều thiết bị.
 //! Nhiều thiết bị = một sink gộp (module-combine-sink) chỉ gồm đúng các thiết bị được chọn.
 
-use crate::backend::Backend;
+use crate::backend::{AudioBackend, Backend};
 use crate::error::Result;
 use crate::model::{Device, Stream};
 
