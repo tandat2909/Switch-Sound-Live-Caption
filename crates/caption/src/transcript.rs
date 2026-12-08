@@ -81,7 +81,7 @@ impl Transcript {
             .chars()
             .map(|c| if c.is_alphanumeric() || c == ' ' || c == '#' || c == '-' { c } else { '_' })
             .collect();
-        let base = dir.join(format!("Phụ đề {} {stamp}", safe.trim()));
+        let base = dir.join(switch_sound_core::t!("Phụ đề {} {}", safe.trim(), stamp));
         let txt = base.with_extension("txt");
         std::fs::write(&txt, self.to_text())?;
         std::fs::write(base.with_extension("srt"), self.to_srt())?;

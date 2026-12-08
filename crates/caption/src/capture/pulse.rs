@@ -13,11 +13,12 @@ use pulse::stream::{FlagSet as StreamFlags, PeekResult, State as StreamState, St
 
 use super::{CaptureEvent, SOURCE_GONE};
 use crate::SAMPLE_RATE;
+use switch_sound_core::t;
 
 fn iterate(ml: &mut Mainloop) -> Result<(), String> {
     match ml.iterate(false) {
         IterateResult::Success(_) => Ok(()),
-        IterateResult::Quit(_) => Err("mainloop dừng".into()),
+        IterateResult::Quit(_) => Err(t!("mainloop dừng")),
         IterateResult::Err(e) => Err(e.to_string().unwrap_or_default()),
     }
 }
@@ -45,7 +46,7 @@ fn record(
         iterate(ml)?;
         match ctx.get_state() {
             CtxState::Ready => break,
-            CtxState::Failed | CtxState::Terminated => return Err("không kết nối được máy chủ âm thanh".into()),
+            CtxState::Failed | CtxState::Terminated => return Err(t!("không kết nối được máy chủ âm thanh")),
             _ => std::thread::sleep(Duration::from_millis(5)),
         }
         if stop.load(Ordering::Relaxed) {
@@ -54,7 +55,7 @@ fn record(
     }
 
     let spec = Spec { format: Format::F32le, channels: 1, rate: SAMPLE_RATE };
-    let mut stream = Stream::new(ctx, "Switch Sound – phụ đề", &spec, None).ok_or("tạo stream")?;
+    let mut stream = Stream::new(ctx, &t!("Switch Sound – phụ đề"), &spec, None).ok_or_else(|| t!("tạo stream"))?;
     let r = pump(ml, &mut stream, sink_input, monitor, tx, stop);
     stream.disconnect().ok();
     r

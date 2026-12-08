@@ -6,7 +6,7 @@
 
 Nguồn:
   - Giao diện: mọi @tr("...") trong crates/app/ui/*.slint  -> crates/app/lang/en/LC_MESSAGES/switch-sound-app.po
-  - Mã Rust:   mọi t!("...") trong crates/*/src             -> crates/core/locales/en.json
+  - Mã Rust:   mọi t!("...") / i18n::tr("...") trong crates/*/src             -> crates/core/locales/en.json
 """
 import json, pathlib, re, sys
 
@@ -29,7 +29,8 @@ def rust_ids():
     ids = []
     for f in sorted(ROOT.glob("crates/*/src/**/*.rs")):
         code = "\n".join(l.split("//")[0] if l.lstrip().startswith("//") else l for l in f.read_text().splitlines())
-        for m in re.finditer(r'\bt!\(\s*' + LIT, code):
+        # t!("...") -> String; i18n::tr("...") -> &'static str (dùng khi hàm phải trả &'static str)
+        for m in re.finditer(r'(?:\bt!|\bi18n::tr)\(\s*' + LIT, code):
             s = bytes(m.group(1), "utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8")
             if s not in ids:
                 ids.append(s)

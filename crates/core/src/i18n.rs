@@ -38,6 +38,30 @@ pub fn resolve(setting: &str, system_locale: Option<&str>) -> Lang {
     }
 }
 
+/// Biến môi trường truyền ngôn ngữ cho tiến trình con (switch-sound-translate, switch-sound-whisper).
+pub const ENV_LANG: &str = "SWITCH_SOUND_LANG";
+
+/// Mã ngôn ngữ ghi vào [`ENV_LANG`]: "vi" | "en".
+pub fn code(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Vi => "vi",
+        Lang::En => "en",
+    }
+}
+
+/// Đọc giá trị [`ENV_LANG`]: "en" -> tiếng Anh, còn lại (kể cả không đặt) -> tiếng Việt.
+pub fn parse_env(value: Option<&str>) -> Lang {
+    match value.map(|v| v.trim().to_ascii_lowercase()) {
+        Some(v) if v == "en" || v.starts_with("en-") || v.starts_with("en_") => Lang::En,
+        _ => Lang::Vi,
+    }
+}
+
+/// Đặt ngôn ngữ theo biến môi trường [`ENV_LANG`] (dùng ở đầu các tiến trình con).
+pub fn init_from_env() {
+    set_lang(parse_env(std::env::var(ENV_LANG).ok().as_deref()));
+}
+
 fn english() -> &'static HashMap<String, String> {
     static EN: OnceLock<HashMap<String, String>> = OnceLock::new();
     EN.get_or_init(|| serde_json::from_str(include_str!("../locales/en.json")).expect("locales/en.json hợp lệ"))
@@ -98,6 +122,19 @@ mod tests {
         assert_eq!(fill("Đặt {} làm {}", &["A".into(), "B".into()]), "Đặt A làm B");
         assert_eq!(fill("{} %", &["5".into()]), "5 %");
         assert_eq!(fill("không có", &[]), "không có");
+    }
+
+    #[test]
+    fn env_lang_parsing() {
+        assert_eq!(parse_env(None), Lang::Vi);
+        assert_eq!(parse_env(Some("vi")), Lang::Vi);
+        assert_eq!(parse_env(Some("en")), Lang::En);
+        assert_eq!(parse_env(Some(" EN ")), Lang::En);
+        assert_eq!(parse_env(Some("en-US")), Lang::En);
+        assert_eq!(parse_env(Some("")), Lang::Vi);
+        assert_eq!(parse_env(Some("fr")), Lang::Vi);
+        assert_eq!(parse_env(Some(code(Lang::En))), Lang::En);
+        assert_eq!(parse_env(Some(code(Lang::Vi))), Lang::Vi);
     }
 
     #[test]

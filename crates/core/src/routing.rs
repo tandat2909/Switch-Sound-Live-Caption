@@ -62,7 +62,7 @@ pub fn ensure_combo(be: &mut Backend, members: &[&Device]) -> Result<u32> {
         .into_iter()
         .find(|d| d.name == sink)
         .map(|d| d.index)
-        .ok_or_else(|| crate::Error::Failed("tạo sink gộp".into()))
+        .ok_or_else(|| crate::Error::Failed(crate::t!("tạo sink gộp")))
 }
 
 /// Đưa các luồng tới tập thiết bị `targets` (tên sink).

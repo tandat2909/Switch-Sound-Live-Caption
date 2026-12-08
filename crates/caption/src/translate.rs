@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Deserialize;
+use switch_sound_core::{i18n, t};
 
 type Callback = Box<dyn FnOnce(Result<String, String>) + Send>;
 
@@ -58,13 +59,14 @@ impl Translator {
             }
         }
         let mut child = Command::new(binary())
+            .env(i18n::ENV_LANG, i18n::code(i18n::lang()))
             .arg("--models")
             .arg(crate::models::translate_dir())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("không chạy được switch-sound-translate: {e}"))?;
+            .map_err(|e| t!("không chạy được switch-sound-translate: {}", e))?;
         let stdin = child.stdin.take().ok_or("stdin")?;
         let stdout = child.stdout.take().ok_or("stdout")?;
         let pending = self.pending.clone();
@@ -77,13 +79,13 @@ impl Translator {
                     if let Some(cb) = cb {
                         cb(match (r.text, r.error) {
                             (Some(t), _) => Ok(t),
-                            (None, e) => Err(e.unwrap_or_else(|| "lỗi dịch".into())),
+                            (None, e) => Err(e.unwrap_or_else(|| t!("lỗi dịch"))),
                         });
                     }
                 }
                 // Tiến trình dịch thoát: báo lỗi cho các yêu cầu còn chờ.
                 for (_, cb) in pending.lock().unwrap().drain() {
-                    cb(Err("tiến trình dịch đã dừng".into()));
+                    cb(Err(t!("tiến trình dịch đã dừng")));
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -109,7 +111,7 @@ impl Translator {
         if !ok {
             *guard = None;
             if let Some(cb) = self.pending.lock().unwrap().remove(&id) {
-                cb(Err("không gửi được yêu cầu dịch".into()));
+                cb(Err(t!("không gửi được yêu cầu dịch")));
             }
         }
     }

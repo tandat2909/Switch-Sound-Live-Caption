@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use switch_sound_core::i18n;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct GpuInfo {
     pub vendor: &'static str,
@@ -44,18 +46,18 @@ pub fn detect() -> Vec<GpuInfo> {
                 vendor: "Intel",
                 vulkan: icd_exists("intel"),
                 driver,
-                note: "GPU tích hợp: nhanh hơn CPU một chút với Whisper small",
+                note: i18n::tr("GPU tích hợp: nhanh hơn CPU một chút với Whisper small"),
             },
             ("0x1002", "amdgpu") => GpuInfo { vendor: "AMD", vulkan: icd_exists("radeon"), driver, note: "" },
-            ("0x1002", _) => GpuInfo { vendor: "AMD", vulkan: false, driver, note: "driver cũ, không có Vulkan" },
+            ("0x1002", _) => GpuInfo { vendor: "AMD", vulkan: false, driver, note: i18n::tr("driver cũ, không có Vulkan") },
             ("0x10de", "nvidia") => GpuInfo { vendor: "NVIDIA", vulkan: icd_exists("nvidia"), driver, note: "" },
             ("0x10de", "nouveau") => GpuInfo {
                 vendor: "NVIDIA",
                 vulkan: false,
                 driver,
-                note: "driver nouveau: cài driver NVIDIA chính hãng để dùng GPU",
+                note: i18n::tr("driver nouveau: cài driver NVIDIA chính hãng để dùng GPU"),
             },
-            ("0x10de", _) => GpuInfo { vendor: "NVIDIA", vulkan: false, driver, note: "chưa có driver" },
+            ("0x10de", _) => GpuInfo { vendor: "NVIDIA", vulkan: false, driver, note: i18n::tr("chưa có driver") },
             _ => continue,
         };
         out.push(info);

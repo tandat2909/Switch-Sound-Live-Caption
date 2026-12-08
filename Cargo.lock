@@ -5335,6 +5335,7 @@ dependencies = [
  "clap",
  "serde_json",
  "switch-sound-core",
+ "sys-locale",
 ]
 
 [[package]]
@@ -5345,7 +5346,6 @@ dependencies = [
  "libpulse-binding",
  "serde",
  "serde_json",
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -5357,6 +5357,7 @@ dependencies = [
  "dirs",
  "serde",
  "serde_json",
+ "switch-sound-core",
 ]
 
 [[package]]
@@ -5364,6 +5365,7 @@ name = "switch-sound-whisper"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "switch-sound-core",
  "whisper-rs",
 ]
 

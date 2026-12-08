@@ -6,6 +6,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::models::{is_speech_dir, SpeechEntry, Source, TranslationEntry};
+use switch_sound_core::t;
 
 /// Báo tiến độ: (đã tải, tổng) tính theo byte; tổng = 0 nếu không biết.
 pub type Progress<'a> = &'a mut dyn FnMut(u64, u64);
@@ -31,7 +32,7 @@ impl<R: Read> Read for Counting<'_, R> {
 }
 
 fn get(url: &str) -> Result<(Box<dyn Read + Send + Sync>, u64), String> {
-    let resp = agent().get(url).call().map_err(|e| format!("tải {url}: {e}"))?;
+    let resp = agent().get(url).call().map_err(|e| t!("tải {}: {}", url, e))?;
     let total = resp.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
     Ok((resp.into_reader(), total))
 }
@@ -70,10 +71,10 @@ fn archive(url: &str, dest: &Path, ok: &dyn Fn(&Path) -> bool, progress: Progres
     } else if lower.ends_with(".tar") {
         tar::Archive::new(counting).unpack(&tmp)
     } else {
-        return Err("chỉ hỗ trợ gói .tar.bz2, .tar.gz hoặc .tar".into());
+        return Err(t!("chỉ hỗ trợ gói .tar.bz2, .tar.gz hoặc .tar"));
     };
-    unpacked.map_err(|e| format!("giải nén: {e}"))?;
-    let found = find_dir(&tmp, ok).ok_or("gói tải về không chứa model hợp lệ")?;
+    unpacked.map_err(|e| t!("giải nén: {}", e))?;
+    let found = find_dir(&tmp, ok).ok_or_else(|| t!("gói tải về không chứa model hợp lệ"))?;
     let _ = fs::remove_dir_all(dest);
     fs::create_dir_all(dest.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
     fs::rename(&found, dest).map_err(|e| e.to_string())?;
@@ -94,7 +95,7 @@ fn hf(repo: &str, files: &[String], dest: &Path, size_hint: u64, progress: Progr
         let name = Path::new(f).file_name().map(|n| n.to_os_string()).unwrap_or_else(|| f.into());
         let mut out = fs::File::create(tmp.join(name)).map_err(|e| e.to_string())?;
         loop {
-            let n = r.read(&mut buf).map_err(|e| format!("tải {f}: {e}"))?;
+            let n = r.read(&mut buf).map_err(|e| t!("tải {}: {}", f, e))?;
             if n == 0 {
                 break;
             }
@@ -129,12 +130,12 @@ pub fn speech(m: &SpeechEntry, progress: Progress) -> Result<(), String> {
     }
     let dest = m.path();
     match &m.source {
-        Source::Local { path } => return Err(format!("thư mục {path} không chứa model nhận dạng hợp lệ")),
+        Source::Local { path } => return Err(t!("thư mục {} không chứa model nhận dạng hợp lệ", path)),
         Source::Archive { url } => archive(url, &dest, &is_speech_dir, progress)?,
         Source::Hf { repo, files } => hf(repo, files, &dest, m.size_mb as u64 * 1_000_000, progress)?,
         Source::File { url } => file_progress(url, &dest, progress)?,
     }
-    if m.is_installed() { Ok(()) } else { Err("model nhận dạng thiếu file (cần tokens.txt, encoder/decoder/joiner .onnx)".into()) }
+    if m.is_installed() { Ok(()) } else { Err(t!("model nhận dạng thiếu file (cần tokens.txt, encoder/decoder/joiner .onnx)")) }
 }
 
 pub fn translation(m: &TranslationEntry, progress: Progress) -> Result<(), String> {
@@ -147,16 +148,16 @@ pub fn translation(m: &TranslationEntry, progress: Progress) -> Result<(), Strin
         Source::Local { path } => {
             ensure_spm(Path::new(path))?;
             if !m.is_installed() {
-                return Err(format!("thư mục {path} không phải model CTranslate2 (cần model.bin + sentencepiece)"));
+                return Err(t!("thư mục {} không phải model CTranslate2 (cần model.bin + sentencepiece)", path));
             }
             return Ok(());
         }
         Source::Archive { url } => archive(url, &dest, &ok, progress)?,
         Source::Hf { repo, files } => hf(repo, files, &dest, m.size_mb as u64 * 1_000_000, progress)?,
-        Source::File { .. } => return Err("model dịch cần repo Hugging Face, gói nén hoặc thư mục".into()),
+        Source::File { .. } => return Err(t!("model dịch cần repo Hugging Face, gói nén hoặc thư mục")),
     }
     ensure_spm(&dest)?;
-    if m.is_installed() { Ok(()) } else { Err("model dịch thiếu file (cần model.bin, source.spm/target.spm)".into()) }
+    if m.is_installed() { Ok(()) } else { Err(t!("model dịch thiếu file (cần model.bin, source.spm/target.spm)")) }
 }
 
 /// Xoá file model đã tải (không đụng tới thư mục Local của người dùng).
@@ -175,7 +176,7 @@ pub fn hf_list_files(repo: &str) -> Result<(Vec<String>, u64), String> {
     let body = agent()
         .get(&format!("https://huggingface.co/api/models/{repo}?blobs=true"))
         .call()
-        .map_err(|e| format!("không đọc được repo {repo}: {e}"))?
+        .map_err(|e| t!("không đọc được repo {}: {}", repo, e))?
         .into_string()
         .map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
@@ -193,7 +194,7 @@ pub fn hf_list_files(repo: &str) -> Result<(Vec<String>, u64), String> {
         }
     }
     if !files.iter().any(|f| f == "model.bin") {
-        return Err(format!("repo {repo} không có model.bin (cần model định dạng CTranslate2)"));
+        return Err(t!("repo {} không có model.bin (cần model định dạng CTranslate2)", repo));
     }
     Ok((files, size))
 }
@@ -218,7 +219,7 @@ fn file_progress(url: &str, dir: &Path, progress: Progress) -> Result<(), String
     let (reader, total) = get(url)?;
     let mut counting = Counting { inner: reader, done: 0, total, progress };
     let mut out = fs::File::create(tmp.join(name)).map_err(|e| e.to_string())?;
-    io::copy(&mut counting, &mut out).map_err(|e| format!("tải {name}: {e}"))?;
+    io::copy(&mut counting, &mut out).map_err(|e| t!("tải {}: {}", name, e))?;
     let _ = fs::remove_dir_all(dir);
     fs::rename(&tmp, dir).map_err(|e| e.to_string())
 }
