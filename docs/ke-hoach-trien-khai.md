@@ -1,6 +1,8 @@
 # Kế hoạch triển khai: đa nền tảng, AI API, đa ngôn ngữ
 
-> Cập nhật: 2026-12-09 · Trạng thái: **đang triển khai** — Windows: đã viết code, chờ kiểm tra trên máy thật (mục 1.5); macOS: đã viết code, chờ kiểm tra trên máy Mac (mục 6)
+> Cập nhật: 2026-12-09 · Trạng thái: **đã triển khai đủ các giai đoạn** (PR #1–#10 trên GitHub).
+> Linux: đã build và chạy thử. Windows (mục 1.5) và macOS (mục 6): đã viết code và kiểm tra biên dịch chéo,
+> **còn phải build và kiểm tra trên máy Windows / máy Mac thật** theo danh sách trong README.
 
 Ba mục lớn:
 
@@ -214,14 +216,14 @@ Tóm tắt không dừng ở một đoạn văn, mà ra **checklist hoặc đề
 
 | Giai đoạn | Nội dung | Ước lượng thô |
 |---|---|---|
-| 0 | Tách interface theo nền tảng (`AudioBackend`, `StreamCapture`, `MediaInfo`); bỏ phụ thuộc X11, zenity, fc-list, xdg-open; tray sang `tray-icon` | 1 tuần |
-| 0.5 | **Đa ngôn ngữ**: hạ tầng `@tr` / `t!()`, chuyển khoảng 330 chuỗi, chọn ngôn ngữ, bản tiếng Anh, kiểm tra bố cục | 4–5 ngày |
-| 1 | Linux nhiều distro: glibc 2.28, AppImage, `.rpm`; script build tay cho từng nền tảng — **đã làm phần Linux** (`build-portable.sh`, `docker/Dockerfile.portable`) | 3–4 ngày |
-| 2 | **AI API**: interface, 4 adapter, tab cài đặt, keychain, dịch phụ đề bằng LLM (streaming) | 1–1,5 tuần |
-| 3 | AI nhận dạng giọng nói: theo câu, rồi realtime | 1 tuần |
-| 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` | 1 tuần |
-| 4 | **Windows**: backend WASAPI, process loopback, SMTC, trình cài đặt (NSIS) — *đã viết code, chờ kiểm tra trên máy Windows (mục 1.5)* | 1,5–2 tuần |
-| 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký số | 2 tuần |
+| 0 | Tách interface theo nền tảng (`AudioBackend`, `StreamCapture`, `MediaInfo`); bỏ phụ thuộc X11, zenity, fc-list, xdg-open; tray sang `tray-icon` — **xong** (PR #1, #2, #9: giao diện ẩn tính năng theo `Caps`) | 1 tuần |
+| 0.5 | **Đa ngôn ngữ**: hạ tầng `@tr` / `t!()`, chuyển khoảng 330 chuỗi, chọn ngôn ngữ, bản tiếng Anh, kiểm tra bố cục — **xong** (PR #3, #5; `scripts/i18n.py check`) | 4–5 ngày |
+| 1 | Linux nhiều distro: glibc 2.28, AppImage, `.rpm`; script build tay cho từng nền tảng — **xong** (PR #7: `build-portable.sh`, `docker/Dockerfile.portable`) | 3–4 ngày |
+| 2 | **AI API**: interface, 4 adapter, tab cài đặt, keychain, dịch phụ đề bằng LLM (streaming) — **xong** (PR #6) | 1–1,5 tuần |
+| 3 | AI nhận dạng giọng nói: theo câu, rồi realtime — **xong phần theo câu** (VAD + `/audio/transcriptions`, PR #6); realtime (WebSocket: OpenAI Realtime, Gemini Live) **chưa làm** | 1 tuần |
+| 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` — **xong** (PR #6) | 1 tuần |
+| 4 | **Windows**: backend WASAPI, process loopback, SMTC, trình cài đặt (NSIS) — **đã viết code** (PR #8), *chờ kiểm tra trên máy Windows (mục 1.5)*; phát ra nhiều thiết bị trên Windows chưa làm | 1,5–2 tuần |
+| 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký ad-hoc — **đã viết code** (PR #10), *chờ build và kiểm tra trên máy Mac (mục 6)* | 2 tuần |
 
 Lý do sắp xếp:
 

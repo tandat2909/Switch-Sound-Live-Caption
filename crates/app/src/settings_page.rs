@@ -574,6 +574,7 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
 }
 
 pub fn setup(ui: &AppWindow, config: SharedConfig) {
+    ui.set_gpu_api(if cfg!(target_os = "macos") { "Metal" } else { "Vulkan" }.into());
     apply_compute(&config);
     refresh(ui, &config);
     setup_style(ui, &config);
