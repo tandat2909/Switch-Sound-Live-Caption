@@ -2,6 +2,7 @@
 //!
 //! - [`capture`]: thu âm riêng một luồng (sink-input) qua monitor stream của PulseAudio/PipeWire.
 //! - [`asr`]: nhận dạng giọng nói streaming bằng sherpa-onnx.
+//! - [`api_stt`], [`realtime_stt`]: nhận dạng qua AI API (theo câu / realtime qua WebSocket).
 //! - [`translate`]: client tới tiến trình dịch `switch-sound-translate` (CTranslate2).
 //! - [`download`]: tải model lần đầu dùng.
 //! - [`session`]: một phiên phụ đề cho một luồng (thu âm -> nhận dạng -> dịch).
@@ -15,6 +16,7 @@ pub mod download;
 pub mod gpu;
 pub mod models;
 pub mod offline;
+pub mod realtime_stt;
 pub mod session;
 pub mod transcript;
 pub mod translate;

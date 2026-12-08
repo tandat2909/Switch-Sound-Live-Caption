@@ -40,6 +40,8 @@ pub struct Caps {
     pub stream: bool,
     /// Nhận dạng giọng nói theo đoạn âm thanh (`/audio/transcriptions`).
     pub stt_file: bool,
+    /// Nhận dạng giọng nói realtime qua WebSocket (OpenAI Realtime API).
+    pub stt_realtime: bool,
     /// Lấy được danh sách model.
     pub models_list: bool,
     /// Đăng nhập một chạm (OAuth) để lấy key.
@@ -68,7 +70,7 @@ pub struct ProviderInfo {
     pub needs_key: bool,
 }
 
-const CHAT: Caps = Caps { chat: true, stream: true, stt_file: false, models_list: true, oauth: false, local: false, json: true };
+const CHAT: Caps = Caps { chat: true, stream: true, stt_file: false, stt_realtime: false, models_list: true, oauth: false, local: false, json: true };
 
 /// Các nhà cung cấp có sẵn. Thứ tự là thứ tự hiển thị.
 pub fn catalog() -> Vec<ProviderInfo> {
@@ -79,7 +81,7 @@ pub fn catalog() -> Vec<ProviderInfo> {
             adapter: Adapter::OpenAi,
             base_url: "https://api.openai.com/v1",
             key_url: Some("https://platform.openai.com/api-keys"),
-            caps: Caps { stt_file: true, ..CHAT },
+            caps: Caps { stt_file: true, stt_realtime: true, ..CHAT },
             logo: "openai.svg",
             default_model: "gpt-4o-mini",
             needs_key: true,
@@ -236,9 +238,14 @@ mod tests {
         assert_eq!(ids.len(), c.len());
         assert_eq!(by_id("anthropic").unwrap().adapter, Adapter::Anthropic);
         assert!(by_id("nope").is_none());
+        let rt: Vec<_> = c.iter().filter(|p| p.caps.stt_realtime).map(|p| p.id).collect();
+        assert_eq!(rt, vec!["openai"]);
         for p in &c {
             assert_eq!(Adapter::from_key(p.adapter.key()), Some(p.adapter));
             assert!(p.caps.chat, "{} phải chat được", p.id);
+            if p.caps.stt_realtime {
+                assert!(p.caps.stt_file && p.adapter == Adapter::OpenAi, "{}", p.id);
+            }
             if p.caps.local {
                 assert!(!p.needs_key);
             }

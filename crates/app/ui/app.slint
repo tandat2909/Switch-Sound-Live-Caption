@@ -2961,7 +2961,7 @@ export component AppWindow inherits Window {
                             Divider { }
                             SettingRow {
                                 title: @tr("Nhận dạng giọng nói");
-                                description: @tr("Thêm mục \"AI API\" vào danh sách model trong cửa sổ phụ đề.");
+                                description: @tr("Thêm mục \"AI API\" vào danh sách model trong cửa sổ phụ đề. Chọn \"realtime (WebSocket)\" để chữ hiện ngay khi đang nói.");
                                 VerticalLayout {
                                     alignment: center;
                                     SelectBox {
@@ -3243,7 +3243,7 @@ export component AppWindow inherits Window {
                     }
                     Field {
                         label: @tr("Model nhận dạng giọng nói");
-                        placeholder: "whisper-1 · gpt-4o-transcribe · whisper-large-v3";
+                        placeholder: "whisper-1 · gpt-4o-transcribe · gpt-4o-mini-transcribe · whisper-large-v3";
                         text <=> root.ai-stt-model;
                     }
                 }

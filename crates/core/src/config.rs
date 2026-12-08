@@ -57,6 +57,8 @@ pub struct AiSettings {
     pub translate_with: Option<String>,
     /// Nhà cung cấp dùng để nhận dạng giọng nói qua API.
     pub stt_with: Option<String>,
+    /// Nhận dạng qua API theo kiểu realtime (WebSocket) thay vì theo câu, nếu nhà cung cấp hỗ trợ.
+    pub stt_realtime: bool,
     /// Nhà cung cấp dùng để tóm tắt phụ đề.
     pub summary_with: Option<String>,
 }
@@ -99,6 +101,9 @@ impl AiSettings {
             if slot.as_deref() == Some(id) {
                 *slot = None;
             }
+        }
+        if self.stt_with.is_none() {
+            self.stt_realtime = false;
         }
     }
 }
@@ -213,5 +218,9 @@ mod tests {
         assert_eq!(back, c);
         let old: Config = serde_json::from_str("{}").unwrap();
         assert!(old.fallback_to_speaker);
+        // Cấu hình AI cũ (chưa có stt_realtime) vẫn đọc được.
+        let old: Config = serde_json::from_str(r#"{"ai":{"stt_with":"openai"}}"#).unwrap();
+        assert_eq!(old.ai.stt_with.as_deref(), Some("openai"));
+        assert!(!old.ai.stt_realtime);
     }
 }

@@ -138,6 +138,8 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
             c.caption_translate.clone(),
         )
     };
+    // Mã ảo AI API theo câu / realtime: đổi sang chế độ đang chọn trong Cài đặt > AI API.
+    model = catalog::resolve_speech_id(&model);
     let speech = catalog::speech_models();
     if !speech.iter().any(|m| m.id == model) {
         model = catalog::DEFAULT_SPEECH.into();

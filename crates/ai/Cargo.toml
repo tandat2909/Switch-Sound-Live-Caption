@@ -13,3 +13,7 @@ ureq = { version = "2", features = ["json"] }
 base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.2"
+# Realtime STT qua WebSocket: tungstenite (đồng bộ) + rustls tự dựng (không cần OpenSSL).
+tungstenite = "0.28"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "0.26"

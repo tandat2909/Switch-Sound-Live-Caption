@@ -219,7 +219,11 @@ impl Worker {
                         }
                     }
                 }
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    for ev in tr.poll() {
+                        self.on_asr(ev);
+                    }
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }

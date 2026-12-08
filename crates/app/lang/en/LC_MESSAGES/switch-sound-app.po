@@ -430,8 +430,8 @@ msgstr "\"On this computer\" uses Opus-MT / M2M100 and sends nothing out."
 msgid "Dịch phụ đề bằng"
 msgstr "Translate captions with"
 
-msgid "Thêm mục \"AI API\" vào danh sách model trong cửa sổ phụ đề."
-msgstr "Adds an \"AI API\" entry to the model list of the caption window."
+msgid "Thêm mục \"AI API\" vào danh sách model trong cửa sổ phụ đề. Chọn \"realtime (WebSocket)\" để chữ hiện ngay khi đang nói."
+msgstr "Adds an \"AI API\" entry to the model list of the caption window. Pick \"realtime (WebSocket)\" to see text while people are still speaking."
 
 msgid "Nhận dạng giọng nói bằng"
 msgstr "Recognize speech with"

@@ -49,6 +49,10 @@ pub enum Engine {
     ZipformerOffline,
     /// Nhận dạng qua AI API (OpenAI / Groq…): mục ảo, chỉ có khi đã chọn nhà cung cấp trong Cài đặt > AI API.
     Api,
+    /// Nhận dạng realtime qua AI API (WebSocket, OpenAI Realtime): mục ảo như `Api`,
+    /// có khi nhà cung cấp hỗ trợ và đã chọn "Realtime" trong Cài đặt > AI API.
+    #[serde(rename = "api-realtime")]
+    ApiRealtime,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -235,11 +239,17 @@ pub fn save_custom(c: &Custom) -> std::io::Result<()> {
 pub fn speech_models() -> Vec<SpeechEntry> {
     let mut v = builtin_speech();
     v.extend(load_custom().speech);
-    if let Some(r) = crate::ai_bridge::get().stt {
+    let routes = crate::ai_bridge::get();
+    if let Some(r) = routes.stt {
+        let (id, label, engine) = if routes.stt_realtime {
+            (crate::ai_bridge::REALTIME_MODEL_ID, format!("AI API realtime · {}", r.name), Engine::ApiRealtime)
+        } else {
+            (crate::ai_bridge::API_MODEL_ID, format!("AI API · {}", r.name), Engine::Api)
+        };
         v.push(SpeechEntry {
-            id: crate::ai_bridge::API_MODEL_ID.into(),
-            label: format!("AI API · {}", r.name),
-            engine: Engine::Api,
+            id: id.into(),
+            label,
+            engine,
             langs: "auto".into(),
             source: Source::Local { path: String::new() },
             size_mb: 0,
@@ -255,8 +265,18 @@ pub fn translation_models() -> Vec<TranslationEntry> {
     v
 }
 
+/// Tìm model theo mã. Hai mã ảo của AI API (theo câu / realtime) trỏ về cùng mục đang dùng,
+/// để đổi chế độ trong Cài đặt > AI API không làm mất lựa chọn model của cửa sổ phụ đề.
 pub fn speech(id: &str) -> Option<SpeechEntry> {
-    speech_models().into_iter().find(|m| m.id == id)
+    let virt = [crate::ai_bridge::API_MODEL_ID, crate::ai_bridge::REALTIME_MODEL_ID];
+    speech_models()
+        .into_iter()
+        .find(|m| m.id == id || (virt.contains(&id) && virt.contains(&m.id.as_str())))
+}
+
+/// Mã đang dùng cho một mã model (đổi mã ảo AI API theo chế độ hiện tại).
+pub fn resolve_speech_id(id: &str) -> String {
+    speech(id).map(|m| m.id).unwrap_or_else(|| id.to_string())
 }
 
 /// Đọc metadata của file encoder ONNX để biết Zipformer streaming hay không.
@@ -331,7 +351,7 @@ impl SpeechEntry {
         match self.engine {
             Engine::Zipformer | Engine::ZipformerOffline => is_speech_dir(&self.path()),
             Engine::Whisper => self.whisper_file().is_some(),
-            Engine::Api => crate::ai_bridge::get().stt.is_some(),
+            Engine::Api | Engine::ApiRealtime => crate::ai_bridge::get().stt.is_some(),
         }
     }
 

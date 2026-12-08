@@ -20,6 +20,7 @@ pub mod oauth;
 pub mod summary;
 mod openai;
 mod provider;
+pub mod realtime;
 pub mod translate;
 
 pub use error::AiError;
@@ -104,6 +105,19 @@ pub fn chat(ep: &Endpoint, req: &ChatRequest, on_token: Option<OnToken<'_>>) -> 
 pub fn transcribe(ep: &Endpoint, samples: &[f32], sample_rate: u32, lang: Option<&str>) -> Result<String, AiError> {
     match ep.adapter {
         Adapter::OpenAi => openai::transcribe(ep, samples, sample_rate, lang),
+        _ => Err(AiError::Unsupported),
+    }
+}
+
+/// Mở phiên nhận dạng realtime (WebSocket). Chỉ adapter OpenAI-compatible (OpenAI Realtime API).
+/// `in_rate`: tần số âm thanh sẽ đưa vào [`realtime::RealtimeStt::send`].
+pub fn realtime(
+    ep: &Endpoint,
+    in_rate: u32,
+    opts: &realtime::RealtimeOptions,
+) -> Result<Box<dyn realtime::RealtimeStt>, AiError> {
+    match ep.adapter {
+        Adapter::OpenAi => Ok(Box::new(realtime::RealtimeSession::connect(ep, in_rate, opts)?)),
         _ => Err(AiError::Unsupported),
     }
 }
