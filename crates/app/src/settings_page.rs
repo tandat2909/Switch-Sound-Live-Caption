@@ -163,11 +163,58 @@ pub fn save_dir(config: &SharedConfig) -> PathBuf {
 pub fn open_path(p: &Path) {
     let dir = if p.is_file() { p.parent().unwrap_or(p).to_path_buf() } else { p.to_path_buf() };
     let _ = std::fs::create_dir_all(&dir);
-    let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
+    if let Err(e) = opener::open(&dir) {
+        eprintln!("không mở được {}: {e}", dir.display());
+    }
 }
 
-/// Hộp thoại chọn thư mục / file của hệ thống (zenity). Ok(None) = người dùng huỷ.
+/// Hộp thoại chọn thư mục / file của hệ thống. Ok(None) = người dùng huỷ.
+/// Chạy ở luồng nền (hộp thoại chặn tới khi người dùng chọn xong).
 fn pick_path(directory: bool, title: &str, start: &Path) -> Result<Option<String>, String> {
+    // Linux: hộp thoại qua xdg-desktop-portal (không cần GTK). Máy không có portal
+    // FileChooser thì dùng zenity như trước.
+    #[cfg(target_os = "linux")]
+    if !portal_file_chooser() {
+        return pick_path_zenity(directory, title, start);
+    }
+    let dialog = rfd::FileDialog::new().set_title(title).set_directory(start);
+    let picked = if directory {
+        dialog.pick_folder()
+    } else {
+        dialog.add_filter("Model ggml (*.bin)", &["bin"]).add_filter("Tất cả", &["*"]).pick_file()
+    };
+    Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// Có dịch vụ org.freedesktop.portal.FileChooser trên session bus không.
+/// Chỉ nhớ kết quả "có" (không tạo kết nối D-Bus mỗi lần mở hộp thoại); kết nối kiểm tra
+/// được đóng ngay sau khi hỏi.
+#[cfg(target_os = "linux")]
+fn portal_file_chooser() -> bool {
+    static AVAILABLE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    if AVAILABLE.get().is_some() {
+        return true;
+    }
+    let check = || -> zbus::Result<()> {
+        let conn = zbus::blocking::Connection::session()?;
+        let props = zbus::blocking::fdo::PropertiesProxy::builder(&conn)
+            .destination("org.freedesktop.portal.Desktop")?
+            .path("/org/freedesktop/portal/desktop")?
+            .build()?;
+        let iface = zbus::names::InterfaceName::from_static_str("org.freedesktop.portal.FileChooser")?;
+        props.get(iface, "version")?;
+        Ok(())
+    };
+    let ok = check().is_ok();
+    if ok {
+        let _ = AVAILABLE.set(());
+    }
+    ok
+}
+
+/// Dự phòng trên Linux khi không có portal: hộp thoại zenity.
+#[cfg(target_os = "linux")]
+fn pick_path_zenity(directory: bool, title: &str, start: &Path) -> Result<Option<String>, String> {
     let mut cmd = std::process::Command::new("zenity");
     cmd.arg("--file-selection").arg(format!("--title={title}"));
     if directory {
@@ -182,7 +229,7 @@ fn pick_path(directory: bool, title: &str, start: &Path) -> Result<Option<String
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }
 
 /// Vẽ lại danh sách model, bộ xử lý và thư mục lưu trữ.
@@ -219,23 +266,22 @@ thread_local! {
     static ALL_FONTS: RefCell<Vec<SharedString>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Mọi họ phông đã cài (fc-list), phông đi kèm app đứng đầu.
-fn system_fonts() -> Vec<SharedString> {
-    let out = std::process::Command::new("fc-list")
-        .args([":", "family"])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
-    // Mỗi dòng có thể có nhiều tên (tên bản địa hoá, phân tách bằng dấu phẩy): lấy tên đầu.
-    let mut names: Vec<String> = out
-        .lines()
-        .filter_map(|l| l.split(',').next())
-        .map(|n| n.trim().replace('\\', ""))
+/// Mọi họ phông đã cài (fontdb đọc thư mục phông của hệ thống), phông đi kèm app đứng đầu.
+/// Đọc file phông nên chạy ở luồng nền.
+fn system_fonts() -> Vec<String> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    // Mỗi phông có thể có nhiều tên (bản địa hoá): fontdb đặt tên tiếng Anh đầu tiên.
+    let mut names: Vec<String> = db
+        .faces()
+        .filter_map(|f| f.families.first())
+        .map(|(n, _)| n.trim().to_string())
         .filter(|n| !n.is_empty() && n != "Be Vietnam Pro")
         .collect();
-    names.sort_by_key(|n| n.to_lowercase());
+    names.sort();
     names.dedup();
-    std::iter::once("Be Vietnam Pro".to_string()).chain(names).map(SharedString::from).collect()
+    names.sort_by_key(|n| n.to_lowercase());
+    std::iter::once("Be Vietnam Pro".to_string()).chain(names).collect()
 }
 
 fn filter_fonts(ui: &AppWindow, query: &str) {
@@ -271,10 +317,16 @@ fn update_style(ui: &AppWindow, config: &SharedConfig, f: impl FnOnce(&mut switc
 }
 
 fn setup_style(ui: &AppWindow, config: &SharedConfig) {
-    let fonts = system_fonts();
-    ui.set_cap_fonts_total(fonts.len() as i32);
-    ALL_FONTS.with(|f| *f.borrow_mut() = fonts);
-    filter_fonts(ui, "");
+    let w = ui.as_weak();
+    std::thread::spawn(move || {
+        let fonts = system_fonts();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            ui.set_cap_fonts_total(fonts.len() as i32);
+            ALL_FONTS.with(|f| *f.borrow_mut() = fonts.into_iter().map(SharedString::from).collect());
+            filter_fonts(&ui, &ui.get_cap_font_query());
+        });
+    });
     let w = ui.as_weak();
     ui.on_cap_font_search(move |q| {
         if let Some(ui) = w.upgrade() {
@@ -423,7 +475,7 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
     }
     let is_url = source.starts_with("http://") || source.starts_with("https://");
     let is_path = source.starts_with('/') || source.starts_with('~');
-    let path = source.replacen('~', &std::env::var("HOME").unwrap_or_default(), 1);
+    let path = source.replacen('~', &dirs::home_dir().unwrap_or_default().to_string_lossy(), 1);
     let id = slug(name);
     let mut custom = catalog::load_custom();
 
