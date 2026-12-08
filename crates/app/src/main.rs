@@ -12,10 +12,13 @@
 //! - `view_model`: dữ liệu lõi -> model Slint, nhóm luồng theo ứng dụng.
 //! - `callbacks`: nối callback của cửa sổ chính.
 //! - `tray`, `tray_popup`, `sni`: icon khay và popup chuyển nhanh (Linux: StatusNotifierItem;
-//!   macOS: icon thanh menu qua `tray-icon`, `tray_macos.rs`).
+//!   Windows: crate `tray-icon`; macOS: icon thanh menu qua `tray-icon`, `tray_macos.rs`).
 //! - `captions`: cửa sổ phụ đề và phụ đề nổi.
-//! - `media`: Media Session (MPRIS) — tên bài, ảnh bìa, nhớ thiết bị theo tab.
+//! - `media`: Media Session (MPRIS / SMTC trên Windows) — tên bài, ảnh bìa, nhớ thiết bị theo tab.
 //! - `settings_page`: trang Cài đặt (bộ xử lý, lưu trữ, model AI).
+
+// Windows (bản release): app giao diện, không mở cửa sổ console kèm theo.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -38,7 +41,10 @@ mod tray;
 #[cfg(target_os = "macos")]
 #[path = "tray_macos.rs"]
 mod tray;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+#[path = "tray_win.rs"]
+mod tray;
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 #[path = "tray_stub.rs"]
 mod tray;
 mod tray_popup;

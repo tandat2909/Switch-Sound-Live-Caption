@@ -62,8 +62,7 @@ pub fn start(ui: &AppWindow) {
     slint::Timer::single_shot(Duration::ZERO, || {
         let mut b = TrayIconBuilder::new()
             .with_tooltip("Switch Sound")
-            // Logo màu (không phải ảnh mẫu đơn sắc của macOS).
-            .with_icon_as_template(false)
+            // Logo màu: mặc định không phải ảnh mẫu đơn sắc của macOS.
             .with_menu_on_left_click(false);
         if let Some(i) = icon() {
             b = b.with_icon(i);

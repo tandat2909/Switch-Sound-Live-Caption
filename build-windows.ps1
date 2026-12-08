@@ -1,0 +1,199 @@
+﻿<#
+.SYNOPSIS
+  Build Switch Sound trên Windows (MSVC) và đóng gói.
+
+.DESCRIPTION
+  1. Kiểm tra công cụ: Rust (toolchain MSVC), Visual Studio Build Tools (C++),
+     LLVM/clang (bindgen), CMake, Vulkan SDK (Whisper chạy GPU), Git, NSIS (trình cài đặt).
+  2. cargo build --release cho cả workspace.
+  3. Gom 4 file .exe + DLL đi kèm + giấy phép + icon vào dist\switch-sound-windows-x64\.
+  4. Nén thành dist\switch-sound-<version>-windows-x64.zip (bản chạy không cần cài).
+  5. Tạo trình cài đặt dist\switch-sound-<version>-windows-x64-setup.exe bằng NSIS.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
+  powershell -ExecutionPolicy Bypass -File .\build-windows.ps1 -Jobs 4 -SkipInstaller
+#>
+[CmdletBinding()]
+param(
+    # Số job song song cho cargo (mặc định: số nhân CPU).
+    [int]$Jobs = 0,
+    # Không tạo trình cài đặt NSIS (chỉ thư mục + .zip).
+    [switch]$SkipInstaller,
+    # Không build lại, chỉ gom file và đóng gói từ target\release có sẵn.
+    [switch]$NoBuild
+)
+
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+
+$Binaries = @('switch-sound-gui', 'switch-sound', 'switch-sound-translate', 'switch-sound-whisper')
+
+function Write-Step([string]$msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
+
+function Find-Command([string]$name) {
+    $c = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($c) { return $c.Source }
+    return $null
+}
+
+# ---------------------------------------------------------------------------
+# 1. Kiểm tra công cụ
+# ---------------------------------------------------------------------------
+Write-Step 'Kiểm tra công cụ'
+$missing = @()
+
+# Rust, toolchain MSVC (sherpa-onnx, CTranslate2, whisper.cpp cần MSVC; không dùng GNU).
+$rustc = Find-Command 'rustc'
+if (-not $rustc -or -not (Find-Command 'cargo')) {
+    $missing += 'Rust: winget install Rustlang.Rustup ; rustup default stable-x86_64-pc-windows-msvc'
+} else {
+    $hostLine = (& rustc -vV | Select-String '^host:').ToString()
+    if ($hostLine -notmatch 'windows-msvc') {
+        $missing += "Rust toolchain MSVC (đang dùng '$hostLine'): rustup default stable-x86_64-pc-windows-msvc"
+    } else {
+        Write-Host "  Rust        : $((& rustc --version))"
+    }
+}
+
+# Visual Studio / Build Tools với bộ C++ (cl.exe, link.exe).
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vsPath = $null
+if (Test-Path $vswhere) {
+    $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+}
+if (-not $vsPath) {
+    $missing += 'Visual Studio Build Tools (C++): winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'
+} else {
+    Write-Host "  MSVC        : $vsPath"
+}
+
+# LLVM/clang: bindgen (whisper-rs-sys, ...) cần libclang.dll.
+if (-not $env:LIBCLANG_PATH) {
+    foreach ($d in @("$env:ProgramFiles\LLVM\bin", "${env:ProgramFiles(x86)}\LLVM\bin")) {
+        if (Test-Path (Join-Path $d 'libclang.dll')) { $env:LIBCLANG_PATH = $d; break }
+    }
+}
+if (-not $env:LIBCLANG_PATH -or -not (Test-Path (Join-Path $env:LIBCLANG_PATH 'libclang.dll'))) {
+    $missing += 'LLVM/clang (libclang.dll cho bindgen): winget install LLVM.LLVM   (hoặc đặt LIBCLANG_PATH)'
+} else {
+    Write-Host "  libclang    : $env:LIBCLANG_PATH"
+}
+
+# CMake: CTranslate2, whisper.cpp.
+if (-not (Find-Command 'cmake')) {
+    $missing += 'CMake: winget install Kitware.CMake'
+} else {
+    Write-Host "  CMake       : $((& cmake --version | Select-Object -First 1))"
+}
+
+# Vulkan SDK: whisper.cpp bật Vulkan (GPU mọi hãng). Cần vulkan-1.lib và glslc.exe.
+$vk = $env:VULKAN_SDK
+if (-not $vk -or -not (Test-Path (Join-Path $vk 'Lib\vulkan-1.lib')) -or -not (Test-Path (Join-Path $vk 'Bin\glslc.exe'))) {
+    $missing += 'Vulkan SDK (biến VULKAN_SDK): winget install KhronosGroup.VulkanSDK   rồi mở lại PowerShell'
+} else {
+    Write-Host "  Vulkan SDK  : $vk"
+}
+
+# Git: một số build script tải mã nguồn phụ thuộc.
+if (-not (Find-Command 'git')) {
+    $missing += 'Git: winget install Git.Git'
+} else {
+    Write-Host "  Git         : $((& git --version))"
+}
+
+# NSIS: chỉ cần khi tạo trình cài đặt.
+$makensis = $null
+if (-not $SkipInstaller) {
+    $makensis = Find-Command 'makensis'
+    if (-not $makensis) {
+        foreach ($p in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")) {
+            if (Test-Path $p) { $makensis = $p; break }
+        }
+    }
+    if (-not $makensis) {
+        $missing += 'NSIS (trình cài đặt): winget install NSIS.NSIS   (hoặc chạy với -SkipInstaller)'
+    } else {
+        Write-Host "  NSIS        : $makensis"
+    }
+}
+
+if ($missing.Count -gt 0) {
+    Write-Host ''
+    Write-Host 'Thiếu công cụ:' -ForegroundColor Red
+    $missing | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+    exit 1
+}
+
+# ---------------------------------------------------------------------------
+# 2. Build
+# ---------------------------------------------------------------------------
+$version = (Select-String -Path 'Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'target' }
+$release = Join-Path $targetDir 'release'
+
+if (-not $NoBuild) {
+    Write-Step "cargo build --release (phiên bản $version)"
+    $cargoArgs = @('build', '--release', '--workspace')
+    if ($Jobs -gt 0) { $cargoArgs += @('-j', "$Jobs") }
+    & cargo @cargoArgs
+    if ($LASTEXITCODE -ne 0) { throw "cargo build lỗi (mã $LASTEXITCODE)" }
+}
+
+# ---------------------------------------------------------------------------
+# 3. Gom file
+# ---------------------------------------------------------------------------
+$dist = Join-Path $PSScriptRoot 'dist'
+$out = Join-Path $dist 'switch-sound-windows-x64'
+Write-Step "Gom file vào $out"
+if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+foreach ($b in $Binaries) {
+    $exe = Join-Path $release "$b.exe"
+    if (-not (Test-Path $exe)) { throw "Không thấy $exe (build chưa xong?)" }
+    Copy-Item $exe $out
+}
+# DLL đi kèm (VD: onnxruntime / sherpa-onnx nếu liên kết động) phải nằm cạnh file .exe.
+Get-ChildItem -Path $release -Filter '*.dll' -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Copy-Item $_.FullName $out
+    Write-Host "  + $($_.Name)"
+}
+Copy-Item 'LICENSE' (Join-Path $out 'LICENSE.txt')
+Copy-Item 'crates\app\ui\fonts\OFL.txt' (Join-Path $out 'OFL-BeVietnamPro.txt')
+Copy-Item 'crates\app\ui\icons\logo-256.png' (Join-Path $out 'switch-sound.png')
+
+# switch-sound.ico: ICO chứa thẳng ảnh PNG 256x256 (Windows Vista trở đi đọc được).
+$png = [System.IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'crates\app\ui\icons\logo-256.png'))
+$ico = New-Object System.IO.MemoryStream
+$w = New-Object System.IO.BinaryWriter($ico)
+$w.Write([UInt16]0); $w.Write([UInt16]1); $w.Write([UInt16]1)          # ICONDIR: reserved, type=icon, count
+$w.Write([byte]0); $w.Write([byte]0); $w.Write([byte]0); $w.Write([byte]0) # 256x256 (0 = 256), không bảng màu
+$w.Write([UInt16]1); $w.Write([UInt16]32)                              # planes, bit/pixel
+$w.Write([UInt32]$png.Length); $w.Write([UInt32]22)                    # kích thước, vị trí dữ liệu
+$w.Write($png)
+$w.Flush()
+[System.IO.File]::WriteAllBytes((Join-Path $out 'switch-sound.ico'), $ico.ToArray())
+$w.Dispose()
+
+# ---------------------------------------------------------------------------
+# 4. Bản .zip chạy không cần cài
+# ---------------------------------------------------------------------------
+$zip = Join-Path $dist "switch-sound-$version-windows-x64.zip"
+Write-Step "Nén $zip"
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip
+
+# ---------------------------------------------------------------------------
+# 5. Trình cài đặt NSIS
+# ---------------------------------------------------------------------------
+if (-not $SkipInstaller) {
+    $setup = Join-Path $dist "switch-sound-$version-windows-x64-setup.exe"
+    Write-Step "Tạo trình cài đặt $setup"
+    & $makensis /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSRCDIR=$out" "/DOUTFILE=$setup" 'packaging\windows\switch-sound.nsi'
+    if ($LASTEXITCODE -ne 0) { throw "makensis lỗi (mã $LASTEXITCODE)" }
+}
+
+Write-Step 'Xong'
+Get-ChildItem $dist -File | Format-Table Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } } -AutoSize
+Write-Host 'Chưa ký số: lần đầu chạy, Windows SmartScreen cảnh báo -> "More info" / "Thông tin thêm" -> "Run anyway" / "Vẫn chạy".'
