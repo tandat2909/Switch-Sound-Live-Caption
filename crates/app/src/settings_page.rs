@@ -1,0 +1,664 @@
+//! Trang "Cài đặt": bộ xử lý (CPU / GPU Vulkan), thư mục lưu trữ, danh sách model,
+//! tải / xoá / thêm model (chọn thư mục / file bằng hộp thoại của hệ thống).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use switch_sound_caption::asr::{self, Compute};
+use switch_sound_caption::models::{self as catalog, Engine, SpeechEntry, Source, TranslateKind, TranslationEntry};
+use switch_sound_caption::transcript::default_save_dir;
+use switch_sound_caption::{download, gpu};
+
+use crate::captions;
+use crate::commands::SharedConfig;
+use crate::{AppWindow, GpuRow, ModelRow};
+
+/// Tiến độ tải: id -> (phần trăm, lỗi)
+#[derive(Default, Clone)]
+struct Job {
+    progress: i32,
+    error: String,
+    busy: bool,
+}
+
+thread_local! {
+    static JOBS: RefCell<HashMap<String, Job>> = RefCell::new(HashMap::new());
+}
+
+fn default_threads() -> u32 {
+    let n = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(2);
+    (n / 2).clamp(1, 4)
+}
+
+/// Áp cấu hình bộ xử lý cho bộ nhận dạng.
+pub fn apply_compute(config: &SharedConfig) {
+    let c = config.lock().unwrap();
+    let threads = c.cpu_threads.unwrap_or_else(default_threads) as i32;
+    let gpu = c.compute_device.as_deref() == Some("gpu") && gpu::any_vulkan_gpu();
+    asr::set_compute(Compute { threads, provider: if gpu { "gpu".into() } else { "cpu".into() } });
+}
+
+fn gpu_rows() -> (Vec<GpuRow>, bool) {
+    let loader = gpu::vulkan_loader();
+    let gpus = gpu::detect();
+    let usable = loader && gpus.iter().any(|g| g.vulkan);
+    let rows = gpus
+        .iter()
+        .map(|g| {
+            let ok = g.vulkan && loader;
+            GpuRow {
+                name: format!("{} · {}", g.vendor, g.driver).into(),
+                ok,
+                status: if ok { "Vulkan sẵn sàng" } else { "Không dùng được" }.into(),
+                note: g.note.into(),
+            }
+        })
+        .collect();
+    (rows, usable)
+}
+
+/// "vi,en,zh,ja,ru" -> "VI, EN, ZH +2"
+fn langs_text(langs: &str) -> String {
+    if langs == "auto" {
+        return "Tự nhận diện".into();
+    }
+    let all: Vec<String> = langs.split(',').filter(|l| !l.is_empty()).map(|l| l.trim().to_uppercase()).collect();
+    let mut t = all.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+    if all.len() > 3 {
+        t.push_str(&format!(" +{}", all.len() - 3));
+    }
+    t
+}
+
+fn speech_row(m: &SpeechEntry) -> ModelRow {
+    let job = JOBS.with(|j| j.borrow().get(&m.id).cloned()).unwrap_or_default();
+    let (engine, hw) = match m.engine {
+        Engine::Zipformer => ("Zipformer", "CPU"),
+        Engine::Whisper => ("Whisper", "CPU · GPU"),
+        Engine::ZipformerOffline => ("Zipformer · theo câu", "CPU"),
+    };
+    ModelRow {
+        id: m.id.as_str().into(),
+        kind: "speech".into(),
+        label: m.label.as_str().into(),
+        engine: engine.into(),
+        hw: hw.into(),
+        langs: langs_text(&m.langs).into(),
+        size: size_text(m.size_mb, m.is_installed(), &m.source).into(),
+        installed: m.is_installed(),
+        builtin: m.builtin,
+        local: matches!(m.source, Source::Local { .. }),
+        busy: job.busy,
+        progress: job.progress,
+        error: job.error.into(),
+    }
+}
+
+fn translate_row(m: &TranslationEntry) -> ModelRow {
+    let job = JOBS.with(|j| j.borrow().get(&m.id).cloned()).unwrap_or_default();
+    let langs = match m.kind {
+        TranslateKind::Pair => format!(
+            "{} → {}",
+            m.src.as_deref().unwrap_or("?").to_uppercase(),
+            m.tgt.as_deref().unwrap_or("?").to_uppercase()
+        ),
+        TranslateKind::M2m100 => "Đa ngôn ngữ".to_string(),
+    };
+    ModelRow {
+        id: m.id.as_str().into(),
+        kind: "translate".into(),
+        label: m.label.as_str().into(),
+        engine: "CTranslate2".into(),
+        hw: "CPU".into(),
+        langs: langs.into(),
+        size: size_text(m.size_mb, m.is_installed(), &m.source).into(),
+        installed: m.is_installed(),
+        builtin: m.builtin,
+        local: matches!(m.source, Source::Local { .. }),
+        busy: job.busy,
+        progress: job.progress,
+        error: job.error.into(),
+    }
+}
+
+fn size_text(mb: u32, installed: bool, src: &Source) -> String {
+    match (installed, src) {
+        (_, Source::Local { path }) => format!("Trên máy · {path}"),
+        (true, _) => if mb > 0 { format!("Đã cài · {mb} MB") } else { "Đã cài".into() },
+        (false, _) => if mb > 0 { format!("Chưa tải · {mb} MB") } else { "Chưa tải".into() },
+    }
+}
+
+fn dir_size(p: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(p) else { return 0 };
+    rd.flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
+}
+
+fn human_size(bytes: u64) -> String {
+    let mb = bytes as f64 / 1_000_000.0;
+    if mb >= 1000.0 { format!("{:.1} GB", mb / 1000.0) } else { format!("{mb:.0} MB") }
+}
+
+/// Thư mục lưu phụ đề (theo cài đặt, mặc định ~/Documents/Switch Sound).
+pub fn save_dir(config: &SharedConfig) -> PathBuf {
+    config
+        .lock()
+        .unwrap()
+        .caption_save_dir
+        .as_ref()
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(default_save_dir)
+}
+
+/// Mở thư mục (hoặc thư mục chứa file) bằng trình quản lý file.
+pub fn open_path(p: &Path) {
+    let dir = if p.is_file() { p.parent().unwrap_or(p).to_path_buf() } else { p.to_path_buf() };
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
+}
+
+/// Hộp thoại chọn thư mục / file của hệ thống (zenity). Ok(None) = người dùng huỷ.
+fn pick_path(directory: bool, title: &str, start: &Path) -> Result<Option<String>, String> {
+    let mut cmd = std::process::Command::new("zenity");
+    cmd.arg("--file-selection").arg(format!("--title={title}"));
+    if directory {
+        cmd.arg("--directory");
+    } else {
+        cmd.arg("--file-filter=Model ggml (*.bin) | *.bin").arg("--file-filter=Tất cả | *");
+    }
+    cmd.arg(format!("--filename={}/", start.display()));
+    let out = cmd.output().map_err(|_| "Cần cài zenity để mở hộp thoại chọn thư mục (sudo apt install zenity)".to_string())?;
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok((out.status.success() && !s.is_empty()).then_some(s))
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// Vẽ lại danh sách model, bộ xử lý và thư mục lưu trữ.
+pub fn refresh(ui: &AppWindow, config: &SharedConfig) {
+    let speech: Vec<ModelRow> = catalog::speech_models().iter().map(speech_row).collect();
+    let tr: Vec<ModelRow> = catalog::translation_models().iter().map(translate_row).collect();
+    ui.set_speech_installed(speech.iter().filter(|m| m.installed).count().to_string().into());
+    ui.set_translate_installed(tr.iter().filter(|m| m.installed).count().to_string().into());
+    ui.set_speech_models(ModelRc::new(VecModel::from(speech)));
+    ui.set_translate_models(ModelRc::new(VecModel::from(tr)));
+
+    let (gpus, usable) = gpu_rows();
+    ui.set_gpus(ModelRc::new(VecModel::from(gpus)));
+    ui.set_gpu_available(usable);
+
+    let models = catalog::models_dir();
+    ui.set_models_dir(models.to_string_lossy().into_owned().into());
+    ui.set_models_size(format!("{} đã dùng", human_size(dir_size(&models))).into());
+    ui.set_save_dir(save_dir(config).to_string_lossy().into_owned().into());
+
+    let c = config.lock().unwrap();
+    ui.set_save_dir_custom(c.caption_save_dir.as_deref().is_some_and(|d| !d.is_empty()));
+    ui.set_compute_device(c.compute_device.clone().unwrap_or_else(|| "cpu".into()).into());
+    ui.set_cpu_threads(c.cpu_threads.unwrap_or_else(default_threads) as i32);
+    ui.set_max_threads(std::thread::available_parallelism().map(|n| n.get() as i32).unwrap_or(4));
+}
+
+// ---------------------------------------------------------------------------
+// Kiểu phụ đề nổi
+// ---------------------------------------------------------------------------
+
+thread_local! {
+    /// Mọi họ phông trên máy (đọc một lần).
+    static ALL_FONTS: RefCell<Vec<SharedString>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Mọi họ phông đã cài (fc-list), phông đi kèm app đứng đầu.
+fn system_fonts() -> Vec<SharedString> {
+    let out = std::process::Command::new("fc-list")
+        .args([":", "family"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    // Mỗi dòng có thể có nhiều tên (tên bản địa hoá, phân tách bằng dấu phẩy): lấy tên đầu.
+    let mut names: Vec<String> = out
+        .lines()
+        .filter_map(|l| l.split(',').next())
+        .map(|n| n.trim().replace('\\', ""))
+        .filter(|n| !n.is_empty() && n != "Be Vietnam Pro")
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+    std::iter::once("Be Vietnam Pro".to_string()).chain(names).map(SharedString::from).collect()
+}
+
+fn filter_fonts(ui: &AppWindow, query: &str) {
+    let q = query.trim().to_lowercase();
+    let list: Vec<SharedString> = ALL_FONTS.with(|f| {
+        f.borrow().iter().filter(|n| q.is_empty() || n.to_lowercase().contains(&q)).cloned().collect()
+    });
+    ui.set_cap_fonts(ModelRc::new(VecModel::from(list)));
+}
+
+fn refresh_style(ui: &AppWindow, config: &SharedConfig) {
+    let st = config.lock().unwrap().caption_style.clone();
+    let d = switch_sound_core::CaptionStyle::default();
+    let col = |v: &str, dv: &str| captions::hex_color(v, captions::hex_color(dv, slint::Color::default()));
+    ui.set_cap_font_size(st.font_size.clamp(9, 56) as i32);
+    ui.set_cap_font(st.font_family.as_str().into());
+    ui.set_cap_text(col(&st.text_color, &d.text_color));
+    ui.set_cap_tr(col(&st.translation_color, &d.translation_color));
+    ui.set_cap_bg(col(&st.background, &d.background));
+    ui.set_cap_opacity(st.background_opacity.min(100) as i32);
+    ui.set_cap_lines(st.max_lines.clamp(1, 4) as i32);
+}
+
+/// Đổi kiểu phụ đề: lưu cấu hình, áp ngay cho phụ đề nổi đang mở, vẽ lại trang.
+fn update_style(ui: &AppWindow, config: &SharedConfig, f: impl FnOnce(&mut switch_sound_core::CaptionStyle)) {
+    {
+        let mut cfg = config.lock().unwrap();
+        f(&mut cfg.caption_style);
+        let _ = cfg.save();
+    }
+    captions::restyle();
+    refresh_style(ui, config);
+}
+
+fn setup_style(ui: &AppWindow, config: &SharedConfig) {
+    let fonts = system_fonts();
+    ui.set_cap_fonts_total(fonts.len() as i32);
+    ALL_FONTS.with(|f| *f.borrow_mut() = fonts);
+    filter_fonts(ui, "");
+    let w = ui.as_weak();
+    ui.on_cap_font_search(move |q| {
+        if let Some(ui) = w.upgrade() {
+            filter_fonts(&ui, &q);
+        }
+    });
+    refresh_style(ui, config);
+    let (w, c) = (ui.as_weak(), config.clone());
+    captions::init_style(config.clone(), move || {
+        if let Some(ui) = w.upgrade() {
+            refresh_style(&ui, &c);
+        }
+    });
+
+    macro_rules! on {
+        ($setter:ident, |$st:ident, $v:ident| $body:expr) => {{
+            let (w, c) = (ui.as_weak(), config.clone());
+            ui.$setter(move |$v| {
+                if let Some(ui) = w.upgrade() {
+                    update_style(&ui, &c, |$st| $body);
+                }
+            });
+        }};
+    }
+    on!(on_set_cap_font_size, |st, v| st.font_size = v.clamp(9, 56) as u32);
+    on!(on_set_cap_font, |st, v| st.font_family = v.to_string());
+    on!(on_set_cap_text, |st, v| st.text_color = captions::color_hex(v));
+    on!(on_set_cap_tr, |st, v| st.translation_color = captions::color_hex(v));
+    on!(on_set_cap_bg, |st, v| st.background = captions::color_hex(v));
+    on!(on_set_cap_opacity, |st, v| st.background_opacity = v.clamp(0, 100) as u32);
+    on!(on_set_cap_lines, |st, v| st.max_lines = v.clamp(1, 4) as u32);
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_reset_cap_style(move || {
+        if let Some(ui) = w.upgrade() {
+            update_style(&ui, &c, |st| *st = switch_sound_core::CaptionStyle::default());
+        }
+    });
+}
+
+fn model_path(id: &str) -> Option<PathBuf> {
+    if let Some(m) = catalog::speech(id) {
+        return Some(m.whisper_file().unwrap_or_else(|| m.path()));
+    }
+    catalog::translation_models().into_iter().find(|m| m.id == id).map(|m| m.path())
+}
+
+fn set_job(id: &str, job: Option<Job>) {
+    JOBS.with(|j| {
+        let mut j = j.borrow_mut();
+        match job {
+            Some(x) => j.insert(id.to_string(), x),
+            None => j.remove(id),
+        };
+    });
+}
+
+fn start_download(ui: &AppWindow, config: &SharedConfig, id: String) {
+    if JOBS.with(|j| j.borrow().get(&id).is_some_and(|x| x.busy)) {
+        return;
+    }
+    set_job(&id, Some(Job { progress: 0, error: String::new(), busy: true }));
+    refresh(ui, config);
+    let weak = ui.as_weak();
+    let cfg = config.clone();
+    std::thread::spawn(move || {
+        let report = |pct: i32| {
+            let (w, c, id) = (weak.clone(), cfg.clone(), id.clone());
+            let _ = slint::invoke_from_event_loop(move || {
+                set_job(&id, Some(Job { progress: pct, error: String::new(), busy: true }));
+                if let Some(ui) = w.upgrade() {
+                    refresh(&ui, &c);
+                }
+            });
+        };
+        let mut last = -1;
+        let mut progress = |done: u64, total: u64| {
+            let pct = if total > 0 { (done * 100 / total) as i32 } else { -1 };
+            if pct != last {
+                last = pct;
+                report(pct);
+            }
+        };
+        let result = if let Some(m) = catalog::speech(&id) {
+            let r = download::speech(&m, &mut progress);
+            // Whisper cần thêm model VAD (nhỏ).
+            if r.is_ok() && m.engine == Engine::Whisper && !catalog::vad_path().exists() {
+                download::file(catalog::VAD_URL, &catalog::vad_path())
+            } else if r.is_ok() && m.engine == Engine::ZipformerOffline && !catalog::silero_onnx_path().exists() {
+                download::file(catalog::SILERO_ONNX_URL, &catalog::silero_onnx_path())
+            } else {
+                r
+            }
+        } else if let Some(m) = catalog::translation_models().into_iter().find(|m| m.id == id) {
+            download::translation(&m, &mut progress)
+        } else {
+            Err("không có model này".into())
+        };
+        let (w, c) = (weak.clone(), cfg.clone());
+        let _ = slint::invoke_from_event_loop(move || {
+            match result {
+                Ok(()) => set_job(&id, None),
+                Err(e) => set_job(&id, Some(Job { progress: 0, error: format!("Lỗi: {e}"), busy: false })),
+            }
+            if let Some(ui) = w.upgrade() {
+                refresh(&ui, &c);
+            }
+        });
+    });
+}
+
+fn delete_files(id: &str) -> Result<(), String> {
+    if let Some(m) = catalog::speech(id) {
+        return download::remove_files(&m.source, &m.path());
+    }
+    if let Some(m) = catalog::translation_models().into_iter().find(|m| m.id == id) {
+        return download::remove_files(&m.source, &m.path());
+    }
+    Ok(())
+}
+
+fn slug(name: &str) -> String {
+    let base: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() % 100_000)
+        .unwrap_or(0);
+    format!("custom-{}-{stamp}", if base.is_empty() { "model".into() } else { base })
+}
+
+/// Thêm model do người dùng nhập. Chạy ở luồng nền (có thể cần hỏi Hugging Face).
+fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String, String> {
+    let (name, source, langs) = (name.trim(), source.trim(), langs.trim());
+    if name.is_empty() {
+        return Err("Nhập tên model".into());
+    }
+    if source.is_empty() {
+        return Err("Nhập nguồn model (URL, repo Hugging Face hoặc thư mục)".into());
+    }
+    let is_url = source.starts_with("http://") || source.starts_with("https://");
+    let is_path = source.starts_with('/') || source.starts_with('~');
+    let path = source.replacen('~', &std::env::var("HOME").unwrap_or_default(), 1);
+    let id = slug(name);
+    let mut custom = catalog::load_custom();
+
+    match kind {
+        "zipformer" | "whisper" => {
+            let engine = if kind == "whisper" { Engine::Whisper } else { Engine::Zipformer };
+            let src = if is_url {
+                if engine == Engine::Whisper && source.ends_with(".bin") {
+                    Source::File { url: source.into() }
+                } else {
+                    Source::Archive { url: source.into() }
+                }
+            } else if is_path {
+                Source::Local { path: path.clone() }
+            } else if let (Some((repo, file)), Engine::Whisper) = (source.split_once(':'), engine) {
+                Source::Hf { repo: repo.into(), files: vec![file.into()] }
+            } else {
+                return Err("Nguồn không hợp lệ: dùng URL, đường dẫn thư mục/file, hoặc repo:file.bin".into());
+            };
+            let entry = SpeechEntry {
+                id: id.clone(),
+                label: name.into(),
+                engine,
+                langs: if langs.is_empty() { "auto".into() } else { langs.replace(' ', "") },
+                source: src,
+                size_mb: 0,
+                builtin: false,
+            };
+            if let Source::Local { .. } = entry.source {
+                if !entry.is_installed() {
+                    return Err(match engine {
+                        Engine::Zipformer | Engine::ZipformerOffline => {
+                            "Thư mục phải có tokens.txt và encoder/decoder/joiner *.onnx".into()
+                        }
+                        Engine::Whisper => "Cần file ggml .bin của Whisper (hoặc thư mục chứa nó)".into(),
+                    });
+                }
+            }
+            custom.speech.push(entry);
+        }
+        "translate" => {
+            let (kind, src_l, tgt_l) = match langs.split_once('-') {
+                Some((a, b)) if !a.is_empty() && !b.is_empty() => {
+                    (TranslateKind::Pair, Some(a.trim().to_string()), Some(b.trim().to_string()))
+                }
+                _ if langs.is_empty() => (TranslateKind::M2m100, None, None),
+                _ => return Err("Ngôn ngữ dạng en-ja, hoặc để trống cho model đa ngôn ngữ".into()),
+            };
+            let (src, size) = if is_url {
+                (Source::Archive { url: source.into() }, 0)
+            } else if is_path {
+                (Source::Local { path: path.clone() }, 0)
+            } else if source.contains('/') {
+                let (files, bytes) = download::hf_list_files(source)?;
+                (Source::Hf { repo: source.into(), files }, (bytes / 1_000_000) as u32)
+            } else {
+                return Err("Nguồn không hợp lệ: repo Hugging Face (user/repo), URL gói nén hoặc thư mục".into());
+            };
+            let entry = TranslationEntry {
+                id: id.clone(),
+                label: name.into(),
+                kind,
+                src: src_l,
+                tgt: tgt_l,
+                source: src,
+                size_mb: size,
+                builtin: false,
+            };
+            if let Source::Local { path } = &entry.source {
+                download::translation(&entry, &mut |_, _| {})
+                    .map_err(|e| format!("Thư mục {path}: {e}"))?;
+            }
+            custom.translation.push(entry);
+        }
+        _ => return Err("Loại model không hợp lệ".into()),
+    }
+    catalog::save_custom(&custom).map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+pub fn setup(ui: &AppWindow, config: SharedConfig) {
+    apply_compute(&config);
+    refresh(ui, &config);
+    setup_style(ui, &config);
+
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_model_download(move |id| {
+        if let Some(ui) = w.upgrade() {
+            start_download(&ui, &c, id.into());
+        }
+    });
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_model_delete(move |id| {
+        let r = delete_files(&id);
+        set_job(&id, r.err().map(|e| Job { progress: 0, error: format!("Lỗi: {e}"), busy: false }));
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui, &c);
+        }
+    });
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_model_remove(move |id| {
+        let _ = delete_files(&id);
+        let mut custom = catalog::load_custom();
+        custom.speech.retain(|m| m.id != id.as_str());
+        custom.translation.retain(|m| m.id != id.as_str());
+        let _ = catalog::save_custom(&custom);
+        set_job(&id, None);
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui, &c);
+        }
+    });
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_set_compute_device(move |dev| {
+        {
+            let mut cfg = c.lock().unwrap();
+            cfg.compute_device = Some(dev.to_string());
+            let _ = cfg.save();
+        }
+        apply_compute(&c);
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui, &c);
+        }
+    });
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_set_cpu_threads(move |n| {
+        {
+            let mut cfg = c.lock().unwrap();
+            cfg.cpu_threads = Some(n.max(1) as u32);
+            let _ = cfg.save();
+        }
+        apply_compute(&c);
+        if let Some(ui) = w.upgrade() {
+            ui.set_cpu_threads(n.max(1));
+        }
+    });
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_add_model(move |kind, name, source, langs| {
+        if let Some(ui) = w.upgrade() {
+            ui.set_add_error(false);
+            ui.set_add_message("Đang kiểm tra...".into());
+        }
+        let (kind, name, source, langs) = (kind.to_string(), name.to_string(), source.to_string(), langs.to_string());
+        let (w, c) = (w.clone(), c.clone());
+        std::thread::spawn(move || {
+            let r = add_model(&kind, &name, &source, &langs);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = w.upgrade() else { return };
+                match r {
+                    Ok(_) => {
+                        ui.set_add_open(false);
+                        ui.set_add_name(SharedString::default());
+                        ui.set_add_source(SharedString::default());
+                        ui.set_add_langs(SharedString::default());
+                        ui.set_add_error(false);
+                        ui.set_add_message(SharedString::from(format!("Đã thêm «{name}». Bấm Tải về nếu cần.")));
+                    }
+                    Err(e) => {
+                        ui.set_add_error(true);
+                        ui.set_add_message(e.into());
+                    }
+                }
+                refresh(&ui, &c);
+            });
+        });
+    });
+
+    ui.on_model_open(|id| {
+        let p = model_path(&id).filter(|p| p.exists()).unwrap_or_else(catalog::models_dir);
+        open_path(&p);
+    });
+    ui.on_open_models_dir(|| open_path(&catalog::models_dir()));
+    let c = config.clone();
+    ui.on_open_save_dir(move || open_path(&save_dir(&c)));
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_reset_save_dir(move || {
+        {
+            let mut cfg = c.lock().unwrap();
+            cfg.caption_save_dir = None;
+            let _ = cfg.save();
+        }
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui, &c);
+        }
+    });
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_pick_save_dir(move || {
+        let start = save_dir(&c);
+        let (w, c) = (w.clone(), c.clone());
+        std::thread::spawn(move || {
+            let r = pick_path(true, "Chọn thư mục lưu phụ đề", &start);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = w.upgrade() else { return };
+                match r {
+                    Ok(Some(dir)) => {
+                        let mut cfg = c.lock().unwrap();
+                        cfg.caption_save_dir = Some(dir);
+                        let _ = cfg.save();
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        ui.set_add_error(true);
+                        ui.set_add_message(e.into());
+                    }
+                }
+                refresh(&ui, &c);
+            });
+        });
+    });
+    let w = ui.as_weak();
+    ui.on_pick_model_source(move |kind| {
+        let whisper = kind.as_str() == "whisper";
+        let w = w.clone();
+        std::thread::spawn(move || {
+            let title = if whisper { "Chọn file model Whisper (.bin)" } else { "Chọn thư mục model" };
+            let r = pick_path(!whisper, title, &home());
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = w.upgrade() else { return };
+                match r {
+                    Ok(Some(path)) => {
+                        // Chưa có tên thì lấy theo tên thư mục / file.
+                        if ui.get_add_name().trim().is_empty() {
+                            let p = Path::new(&path);
+                            let stem = p.file_stem().or_else(|| p.file_name()).map(|s| s.to_string_lossy().into_owned());
+                            ui.set_add_name(stem.unwrap_or_default().into());
+                        }
+                        ui.set_add_source(path.into());
+                        ui.set_add_message(SharedString::default());
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        ui.set_add_error(true);
+                        ui.set_add_message(e.into());
+                    }
+                }
+            });
+        });
+    });
+}

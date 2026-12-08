@@ -24,6 +24,10 @@ pub fn wire(ui: &AppWindow, tx: Sender<Cmd>, config: SharedConfig) {
         let _ = t.send(Cmd::StreamMute { stream: stream as u32 });
     });
     let t = tx.clone();
+    ui.on_forget_tab(move |stream| {
+        let _ = t.send(Cmd::ForgetTab { stream: stream as u32 });
+    });
+    let t = tx.clone();
     ui.on_toggle_pin(move |app, stream| {
         let _ = t.send(Cmd::TogglePin { app: app.into(), stream: stream as u32 });
     });

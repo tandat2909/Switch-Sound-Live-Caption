@@ -39,6 +39,10 @@ fn watch_loop(ui: &Weak<AppWindow>, config: &SharedConfig) -> switch_sound_core:
         if let Err(e) = engine::handle(&mut be, &cfg, &events) {
             eprintln!("áp quy tắc: {e}");
         }
+        // Luồng mới của một tab trình duyệt: áp thiết bị đã nhớ cho tab (ưu tiên hơn quy tắc app).
+        if let Err(e) = crate::media::sync(&mut be) {
+            eprintln!("media: {e}");
+        }
         push(ui, &mut be, config)?;
     }
 }

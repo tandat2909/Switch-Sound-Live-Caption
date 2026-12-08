@@ -13,6 +13,8 @@ path = "src/main.rs"
 switch-sound-core.workspace = true
 switch-sound-caption = { path = "../caption" }
 arboard = { version = "3", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
 slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "unstable-winit-030"] }
 
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
@@ -36,7 +38,7 @@ sao chép và lưu phụ đề kèm thời gian (.txt, .srt). Có icon khay hệ
 section = "sound"
 priority = "optional"
 depends = "$auto, libegl1, libgl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1"
-recommends = "pipewire-pulse | pulseaudio, mesa-vulkan-drivers"
+recommends = "pipewire-pulse | pulseaudio, mesa-vulkan-drivers, zenity"
 assets = [
     ["target/release/switch-sound-gui", "usr/bin/", "755"],
     ["target/release/switch-sound", "usr/bin/", "755"],

@@ -21,6 +21,10 @@ pub enum Cmd {
     SelectGroup { app: String, device: String, multi: bool },
     GroupVolume { app: String, percent: u32 },
     GroupMute { app: String },
+    /// MPRIS đổi (tab / bài mới): ghép lại luồng với tab, áp thiết bị đã nhớ.
+    MediaSync,
+    /// Bỏ nhớ thiết bị cho tab của luồng.
+    ForgetTab { stream: u32 },
 }
 
 /// Gom lệnh dồn dập (kéo thanh âm lượng): mỗi đối tượng chỉ giữ lệnh âm lượng cuối.
@@ -82,6 +86,7 @@ pub fn run_cmd(be: &mut Backend, config: &SharedConfig, cmd: Cmd) -> switch_soun
             let targets = pick_targets(routing::current_targets(st, &devices), device, multi);
             routing::apply(be, &[st], &targets)?;
             routing::cleanup_combos(be)?;
+            crate::media::remember(st.index, &targets);
 
             // App đã ghim: cập nhật quy tắc theo lựa chọn mới.
             let app = app_key(st);
@@ -144,6 +149,9 @@ pub fn run_cmd(be: &mut Backend, config: &SharedConfig, cmd: Cmd) -> switch_soun
             let targets = pick_targets(routing::current_targets(first, &devices), device, multi);
             routing::apply(be, &group, &targets)?;
             routing::cleanup_combos(be)?;
+            for s in &group {
+                crate::media::remember(s.index, &targets);
+            }
             let mut cfg = config.lock().unwrap();
             if cfg.rule_for(&app).is_some() {
                 cfg.set_rule(&app, targets);
@@ -162,6 +170,8 @@ pub fn run_cmd(be: &mut Backend, config: &SharedConfig, cmd: Cmd) -> switch_soun
                 be.set_stream_mute(s.index, mute)?;
             }
         }
+        Cmd::MediaSync => crate::media::sync(be)?,
+        Cmd::ForgetTab { stream } => crate::media::forget(stream),
     }
     Ok(())
 }

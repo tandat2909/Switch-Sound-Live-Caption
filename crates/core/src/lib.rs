@@ -14,7 +14,7 @@ pub mod select;
 pub mod watcher;
 
 pub use backend::Backend;
-pub use config::{app_key, Config, Rule};
+pub use config::{app_key, CaptionStyle, Config, Rule};
 pub use error::{Error, Result};
 pub use model::{Device, DeviceKind, Port, PortKind, Stream};
 pub use watcher::{Event, Watcher};

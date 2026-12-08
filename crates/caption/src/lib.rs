@@ -12,6 +12,7 @@ pub mod capture;
 pub mod download;
 pub mod gpu;
 pub mod models;
+pub mod offline;
 pub mod session;
 pub mod transcript;
 pub mod translate;

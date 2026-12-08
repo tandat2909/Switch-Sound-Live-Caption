@@ -121,7 +121,7 @@ fn app_row(
     config: &Config,
 ) -> AppData {
     let base = st.display_name().to_string();
-    let name = if total > 1 { format!("{base}  #{nth}") } else { base.clone() };
+    let mut name = if total > 1 { format!("{base}  #{nth}") } else { base.clone() };
     // Dòng phụ: tiêu đề nội dung nếu ứng dụng cung cấp (VD: tên tab Firefox), không thì tên tiến trình.
     let mut sub = st
         .media_name
@@ -131,10 +131,29 @@ fn app_row(
     if total > 1 {
         sub = format!("Luồng {nth}/{total} · {sub}");
     }
+    // Tab trình duyệt đã ghép qua Media Session: hiện tên bài, ca sĩ, ảnh bìa.
+    let track = crate::media::info(st.index);
+    let mut art = None;
+    if let Some(t) = track.as_ref().filter(|t| !t.meta.title.is_empty()) {
+        let m = &t.meta;
+        let mut parts = vec![name.clone()];
+        if !m.artist.is_empty() {
+            parts.push(m.artist.clone());
+        }
+        if let Some(host) = m.url.as_deref().and_then(url_host) {
+            parts.push(host);
+        }
+        name = m.title.clone();
+        sub = parts.join(" · ");
+        art = m.art.as_deref().and_then(load_art);
+    }
     if st.corked {
         sub.push_str(" · tạm dừng");
     }
     AppData {
+        has_art: art.is_some(),
+        art: art.unwrap_or_default(),
+        tab_saved: track.as_ref().is_some_and(|t| t.remembered),
         key: key.into(),
         stream: st.index as i32,
         initial: base.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into(),
@@ -155,6 +174,32 @@ fn app_row(
         first: nth == 1,
         chips: chips(real, targets),
     }
+}
+
+/// "https://www.youtube.com/watch?v=..." -> "youtube.com"
+fn url_host(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let host = rest.split(['/', '?', '#']).next()?.trim_start_matches("www.");
+    (!host.is_empty()).then(|| host.to_string())
+}
+
+/// Ảnh bìa (file tạm do trình duyệt tải về); giữ trong bộ nhớ đệm theo đường dẫn.
+fn load_art(path: &std::path::Path) -> Option<slint::Image> {
+    thread_local! {
+        static CACHE: RefCell<HashMap<std::path::PathBuf, slint::Image>> = Default::default();
+    }
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some(img) = c.get(path) {
+            return Some(img.clone());
+        }
+        let img = slint::Image::load_from_path(path).ok()?;
+        if c.len() > 64 {
+            c.clear();
+        }
+        c.insert(path.to_path_buf(), img.clone());
+        Some(img)
+    })
 }
 
 /// Các nút chọn thiết bị, đánh dấu những thiết bị đang là đích.
@@ -230,6 +275,8 @@ fn build_groups(
             let bin = group_streams[0].binary.clone().unwrap_or_default();
             let mut head = first.clone();
             head.name = base.into();
+            head.has_art = false;
+            head.tab_saved = false;
             head.sub = format!("{count} luồng · {bin}").into();
             head.chips = chips(real, &shared);
             head.multi = shared.len() > 1;

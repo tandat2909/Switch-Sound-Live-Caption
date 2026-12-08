@@ -33,6 +33,42 @@ pub struct Config {
     /// Số luồng CPU cho nhận dạng / dịch (None = tự chọn).
     #[serde(default)]
     pub cpu_threads: Option<u32>,
+    /// Thư mục lưu phụ đề (None = ~/Documents/Switch Sound).
+    #[serde(default)]
+    pub caption_save_dir: Option<String>,
+    /// Kiểu chữ của phụ đề nổi.
+    #[serde(default)]
+    pub caption_style: CaptionStyle,
+}
+
+/// Kiểu hiển thị phụ đề nổi: cỡ chữ, phông, màu chữ / bản dịch / nền.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CaptionStyle {
+    pub font_size: u32,
+    pub font_family: String,
+    /// Màu dạng "#RRGGBB".
+    pub text_color: String,
+    pub translation_color: String,
+    pub background: String,
+    /// Độ đậm nền, 0–100 (%).
+    pub background_opacity: u32,
+    /// Số dòng hiển thị tối đa cho mỗi phần (gốc / bản dịch), 1–4.
+    pub max_lines: u32,
+}
+
+impl Default for CaptionStyle {
+    fn default() -> Self {
+        Self {
+            font_size: 24,
+            font_family: "Be Vietnam Pro".into(),
+            text_color: "#FFFFFF".into(),
+            translation_color: "#FFE27A".into(),
+            background: "#080A0E".into(),
+            background_opacity: 78,
+            max_lines: 2,
+        }
+    }
 }
 
 fn yes() -> bool {
@@ -41,7 +77,7 @@ fn yes() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None }
+        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default() }
     }
 }
 

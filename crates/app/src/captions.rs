@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use switch_sound_caption::models::{self as catalog, TRANSLATE_TARGETS};
 use switch_sound_caption::session::{Session, SessionEvent, Status};
-use switch_sound_caption::transcript::{clock, default_save_dir};
-use switch_sound_core::Config;
+use switch_sound_caption::transcript::clock;
+use switch_sound_core::{CaptionStyle, Config};
 
 use crate::commands::SharedConfig;
 use crate::window_kind::{create_as, WinKind};
@@ -78,7 +78,8 @@ pub fn auto_open(ui: &AppWindow) {
     let cfg = CFG.with(|c| c.borrow_mut().get_or_insert_with(|| Arc::new(Mutex::new(Config::load()))).clone());
     let apps = ui.get_apps();
     for a in apps.iter() {
-        let hit = names.iter().any(|n| a.name.to_lowercase().starts_with(n.as_str()));
+        // Theo tên hiển thị hoặc tên ứng dụng (tab trình duyệt hiển thị tên bài).
+        let hit = names.iter().any(|n| a.name.to_lowercase().starts_with(n.as_str()) || a.key.starts_with(n.as_str()));
         if hit && DONE.with(|d| d.borrow_mut().insert(a.stream)) {
             open_for(&apps, a.stream, &cfg);
             if std::env::var_os("SWITCH_SOUND_AUTO_OVERLAY").is_some() {
@@ -173,14 +174,16 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
             e.window.set_notice(if ok { "Đã sao chép toàn bộ phụ đề" } else { "Không truy cập được clipboard" }.into());
         });
     });
+    let cfg = config.clone();
     window.on_save(move || {
+        let dir = crate::settings_page::save_dir(&cfg);
         with(stream, |e| {
             let t = e.session.transcript();
             if t.lines.is_empty() {
                 e.window.set_notice("Chưa có câu nào để lưu".into());
                 return;
             }
-            let msg = match t.save(&default_save_dir()) {
+            let msg = match t.save(&dir) {
                 Ok(p) => format!(
                     "Đã lưu {} (+ .srt)",
                     p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
@@ -190,9 +193,8 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
             e.window.set_notice(msg.into());
         });
     });
-    window.on_open_folder(|| {
-        let _ = std::process::Command::new("xdg-open").arg(default_save_dir()).spawn();
-    });
+    let cfg = config.clone();
+    window.on_open_folder(move || crate::settings_page::open_path(&crate::settings_page::save_dir(&cfg)));
     let l = lines.clone();
     window.on_clear(move || {
         with(stream, |e| {
@@ -248,6 +250,82 @@ fn with(stream: u32, f: impl FnOnce(&Entry)) {
     });
 }
 
+// ---------------------------------------------------------------------------
+// Kiểu chữ phụ đề nổi
+// ---------------------------------------------------------------------------
+
+thread_local! {
+    static STYLE_CONFIG: RefCell<Option<SharedConfig>> = const { RefCell::new(None) };
+    /// Gọi khi kiểu chữ đổi từ khung phụ đề nổi (nút +/−) để trang Cài đặt cập nhật.
+    static ON_STYLE: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// "#RRGGBB" -> màu; sai định dạng thì dùng `fallback`.
+pub fn hex_color(s: &str, fallback: Color) -> Color {
+    let h = s.trim().trim_start_matches('#');
+    match (h.len(), u32::from_str_radix(h, 16)) {
+        (6, Ok(v)) => Color::from_argb_encoded(0xFF00_0000 | v),
+        _ => fallback,
+    }
+}
+
+pub fn color_hex(c: Color) -> String {
+    format!("#{:02X}{:02X}{:02X}", c.red(), c.green(), c.blue())
+}
+
+/// Gắn cấu hình để phụ đề nổi lấy kiểu chữ; `on_change` chạy khi đổi cỡ chữ ngay trên khung.
+pub fn init_style(config: SharedConfig, on_change: impl Fn() + 'static) {
+    STYLE_CONFIG.with(|c| *c.borrow_mut() = Some(config));
+    ON_STYLE.with(|c| *c.borrow_mut() = Some(Box::new(on_change)));
+}
+
+fn current_style() -> CaptionStyle {
+    STYLE_CONFIG.with(|c| c.borrow().as_ref().map(|c| c.lock().unwrap().caption_style.clone())).unwrap_or_default()
+}
+
+fn apply_style(ov: &CaptionOverlay, st: &CaptionStyle) {
+    let d = CaptionStyle::default();
+    ov.set_font_size(st.font_size.clamp(9, 56) as i32);
+    ov.set_font_family(st.font_family.as_str().into());
+    ov.set_text_color(hex_color(&st.text_color, hex_color(&d.text_color, Color::from_rgb_u8(255, 255, 255))));
+    ov.set_translation_color(hex_color(&st.translation_color, hex_color(&d.translation_color, Color::from_rgb_u8(255, 226, 122))));
+    ov.set_bg_color(hex_color(&st.background, hex_color(&d.background, Color::from_rgb_u8(8, 10, 14))));
+    ov.set_opacity_level(st.background_opacity.min(100) as f32 / 100.0);
+    ov.set_max_lines(st.max_lines.clamp(1, 4) as i32);
+}
+
+/// Áp kiểu chữ hiện tại cho mọi phụ đề nổi đang mở.
+pub fn restyle() {
+    let st = current_style();
+    OPEN.with(|o| {
+        for e in o.borrow().values() {
+            if let Some(ov) = e.overlay.as_ref() {
+                apply_style(&ov.window, &st);
+            }
+        }
+    });
+}
+
+/// Đổi cỡ chữ từ nút +/− trên khung phụ đề nổi: lưu lại và đồng bộ các khung khác.
+fn save_font_size(size: i32) {
+    let saved = STYLE_CONFIG.with(|c| {
+        let c = c.borrow();
+        let cfg = c.as_ref()?;
+        let mut cfg = cfg.lock().unwrap();
+        cfg.caption_style.font_size = size.clamp(9, 56) as u32;
+        let _ = cfg.save();
+        Some(())
+    });
+    if saved.is_some() {
+        restyle();
+        ON_STYLE.with(|f| {
+            if let Some(f) = f.borrow().as_ref() {
+                f();
+            }
+        });
+    }
+}
+
 /// Bật / tắt phụ đề nổi của luồng.
 pub fn toggle_overlay(stream: u32) {
     let had = OPEN.with(|o| {
@@ -263,6 +341,10 @@ pub fn toggle_overlay(stream: u32) {
         return;
     }
     let Ok(ov) = create_as(WinKind::Overlay, CaptionOverlay::new) else { return };
+    apply_style(&ov, &current_style());
+    ov.on_font_size_changed(|size| {
+        let _ = slint::invoke_from_event_loop(move || save_font_size(size));
+    });
 
     // Lấy thông tin từ cửa sổ phụ đề: tên nguồn, đang dịch không, màn hình đang dùng.
     let monitor = OPEN.with(|o| {

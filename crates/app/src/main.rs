@@ -13,7 +13,8 @@
 //! - `callbacks`: nối callback của cửa sổ chính.
 //! - `tray`, `tray_popup`, `sni`: icon khay và popup chuyển nhanh.
 //! - `captions`: cửa sổ phụ đề và phụ đề nổi.
-//! - `models_page`: trang Mô hình AI.
+//! - `media`: Media Session (MPRIS) — tên bài, ảnh bìa, nhớ thiết bị theo tab.
+//! - `settings_page`: trang Cài đặt (bộ xử lý, lưu trữ, model AI).
 
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -23,7 +24,8 @@ use switch_sound_core::Config;
 mod callbacks;
 mod captions;
 mod commands;
-mod models_page;
+mod media;
+mod settings_page;
 mod sni;
 mod tray;
 mod tray_popup;
@@ -43,10 +45,15 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let config: SharedConfig = Arc::new(Mutex::new(Config::load()));
     switch_sound_caption::models::migrate_old_layout();
-    models_page::setup(&ui, config.clone());
+    settings_page::setup(&ui, config.clone());
     ui.set_fallback(config.lock().unwrap().fallback_to_speaker);
 
     let (tx, rx) = mpsc::channel::<Cmd>();
+    // Media Session (MPRIS): đổi tab / bài -> ghép lại luồng và áp thiết bị nhớ theo tab.
+    let t = tx.clone();
+    media::start(move || {
+        let _ = t.send(Cmd::MediaSync);
+    });
     callbacks::wire(&ui, tx.clone(), config.clone());
     tray_popup::setup(&ui, tx, config.clone())?;
     tray::start(&ui);
@@ -58,6 +65,12 @@ fn main() -> Result<(), slint::PlatformError> {
     // Kiểm thử: mở thẳng một trang (0 Ứng dụng, 1 Thiết bị, 2 Quy tắc, 3 Mô hình AI).
     if let Some(p) = std::env::var("SWITCH_SOUND_PAGE").ok().and_then(|v| v.parse().ok()) {
         ui.set_page(p);
+    }
+    if let Some(t) = std::env::var("SWITCH_SOUND_SETTINGS_TAB").ok().and_then(|v| v.parse().ok()) {
+        ui.set_settings_tab(t);
+    }
+    if std::env::var_os("SWITCH_SOUND_ADD_DIALOG").is_some() {
+        ui.set_add_open(true);
     }
     if !std::env::args().any(|a| a == "--hidden") {
         ui.show()?;

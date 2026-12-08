@@ -90,7 +90,9 @@ fn hf(repo: &str, files: &[String], dest: &Path, size_hint: u64, progress: Progr
     let mut buf = vec![0u8; 64 * 1024];
     for f in files {
         let (mut r, _) = get(&format!("https://huggingface.co/{repo}/resolve/main/{f}"))?;
-        let mut out = fs::File::create(tmp.join(f)).map_err(|e| e.to_string())?;
+        // File trong thư mục con của repo (VD: "int8/encoder.int8.onnx") được lưu thẳng vào thư mục model.
+        let name = Path::new(f).file_name().map(|n| n.to_os_string()).unwrap_or_else(|| f.into());
+        let mut out = fs::File::create(tmp.join(name)).map_err(|e| e.to_string())?;
         loop {
             let n = r.read(&mut buf).map_err(|e| format!("tải {f}: {e}"))?;
             if n == 0 {

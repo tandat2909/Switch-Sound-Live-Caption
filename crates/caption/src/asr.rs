@@ -18,7 +18,7 @@ pub enum AsrEvent {
     Final { text: String, lang: Option<String>, start: SystemTime, end: SystemTime },
 }
 
-fn pick(dir: &Path, prefix: &str) -> Option<String> {
+pub(crate) fn pick(dir: &Path, prefix: &str) -> Option<String> {
     let mut files: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
     files.sort();
     let m: Vec<_> = files
@@ -106,6 +106,7 @@ pub fn load(id: &str) -> Result<Arc<OnlineRecognizer>, String> {
 pub enum Transcriber {
     Zip(ZipEngine),
     Whisper(Box<crate::whisper::WhisperEngine>),
+    Offline(Box<crate::offline::OfflineEngine>),
 }
 
 impl Transcriber {
@@ -113,6 +114,9 @@ impl Transcriber {
         let entry = models::speech(model_id).ok_or_else(|| format!("không có model '{model_id}'"))?;
         match entry.engine {
             models::Engine::Zipformer => Ok(Transcriber::Zip(ZipEngine::new(model_id)?)),
+            models::Engine::ZipformerOffline => {
+                Ok(Transcriber::Offline(Box::new(crate::offline::OfflineEngine::new(model_id)?)))
+            }
             models::Engine::Whisper => {
                 let c = compute();
                 let gpu = c.provider != "cpu";
@@ -125,6 +129,7 @@ impl Transcriber {
         match self {
             Transcriber::Zip(z) => z.accept(samples),
             Transcriber::Whisper(w) => w.accept(samples),
+            Transcriber::Offline(o) => o.accept(samples),
         }
     }
 
@@ -132,6 +137,7 @@ impl Transcriber {
         match self {
             Transcriber::Zip(z) => z.flush(),
             Transcriber::Whisper(w) => w.flush(),
+            Transcriber::Offline(o) => o.flush(),
         }
     }
 
@@ -139,6 +145,7 @@ impl Transcriber {
         match self {
             Transcriber::Zip(z) => z.set_base(t),
             Transcriber::Whisper(w) => w.set_base(t),
+            Transcriber::Offline(o) => o.set_base(t),
         }
     }
 

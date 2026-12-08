@@ -1,3 +1,4 @@
+import { ListView } from "std-widgets.slint";
 import "fonts/BeVietnamPro-Regular.ttf";
 import "fonts/BeVietnamPro-Medium.ttf";
 import "fonts/BeVietnamPro-SemiBold.ttf";
@@ -39,6 +40,9 @@ export struct AppData {
     multi: bool,
     route: string,   // "Bluetooth + Loa máy" – nơi luồng đang phát ra
     chips: [ChipData],
+    art: image,      // ảnh bìa bài đang phát (tab trình duyệt, qua Media Session)
+    has-art: bool,
+    tab-saved: bool, // đã nhớ thiết bị cho tab này
 }
 
 // Nhóm các luồng của cùng một ứng dụng.
@@ -54,12 +58,23 @@ export struct ModelRow {
     id: string,
     kind: string,        // speech | translate
     label: string,
-    detail: string,
+    engine: string,      // Zipformer | Whisper | CTranslate2
+    hw: string,          // CPU | CPU · GPU
+    langs: string,
+    size: string,        // "Đã cài · 57 MB", "Chưa tải · 574 MB", đường dẫn...
     installed: bool,
     builtin: bool,
+    local: bool,         // model nằm ở thư mục của người dùng (không xoá file)
     busy: bool,
     progress: int,
     error: string,
+}
+
+export struct GpuRow {
+    name: string,
+    ok: bool,
+    status: string,
+    note: string,
 }
 
 export struct RuleData {
@@ -118,6 +133,97 @@ export global Theme {
     }
 }
 
+// ---------- Tooltip ----------
+// Mỗi cửa sổ có một lớp tooltip trên cùng (TipLayer); nút báo vị trí qua TipState
+// để tooltip không bị các phần tử khác hay khung cuộn che / cắt.
+
+export global TipState {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> w;
+    in-out property <length> h;
+    in-out property <bool> shown;
+}
+
+// Gắn vào nút: rê chuột một lúc thì hiện tooltip, rời chuột / bấm thì ẩn.
+component TipTrigger {
+    in property <string> text;
+    in property <bool> hover;
+    in property <bool> pressed;
+    in property <Point> at;
+    in property <length> w;
+    in property <length> h;
+
+    property <bool> mine: TipState.shown && TipState.x == root.at.x && TipState.y == root.at.y;
+
+    Timer {
+        interval: 400ms;
+        running: root.hover && !root.pressed && root.text != "" && !root.mine;
+        triggered => {
+            TipState.text = root.text;
+            TipState.x = root.at.x;
+            TipState.y = root.at.y;
+            TipState.w = root.w;
+            TipState.h = root.h;
+            TipState.shown = true;
+        }
+    }
+    changed hover => {
+        if (!root.hover && root.mine) { TipState.shown = false; }
+    }
+    changed pressed => {
+        if (root.pressed && root.mine) { TipState.shown = false; }
+    }
+}
+
+// Lớp vẽ tooltip, đặt cuối mỗi cửa sổ (phủ toàn cửa sổ, không nhận chuột).
+component TipLayer {
+    if TipState.shown: tip := Rectangle {
+        // Phía trên nút; không đủ chỗ thì lật xuống dưới.
+        property <bool> below: TipState.y - self.height - 10px < 4px;
+        width: min(tipt.preferred-width, 320px) + 20px;
+        height: tipt.preferred-height + 12px;
+        x: max(6px, min(root.width - self.width - 6px, TipState.x + TipState.w / 2 - self.width / 2));
+        y: self.below ? TipState.y + TipState.h + 8px : TipState.y - self.height - 8px;
+        border-radius: 8px;
+        background: #FFFFFF;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000066;
+        tipt := Text {
+            x: 10px;
+            y: 6px;
+            width: min(self.preferred-width, 320px);
+            text: TipState.text;
+            color: #0E1014;
+            font-size: 12px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        // Mũi tên chỉ vào giữa nút
+        if !tip.below: Path {
+            x: TipState.x + TipState.w / 2 - tip.x - 6px;
+            y: tip.height - 1px;
+            width: 12px;
+            height: 6px;
+            viewbox-width: 12;
+            viewbox-height: 6;
+            commands: "M 0 0 L 12 0 L 6 6 Z";
+            fill: #FFFFFF;
+        }
+        if tip.below: Path {
+            x: TipState.x + TipState.w / 2 - tip.x - 6px;
+            y: -5px;
+            width: 12px;
+            height: 6px;
+            viewbox-width: 12;
+            viewbox-height: 6;
+            commands: "M 0 6 L 12 6 L 6 0 Z";
+            fill: #FFFFFF;
+        }
+    }
+}
+
 // ---------- Thành phần cơ bản ----------
 
 component Icon inherits Image {
@@ -136,6 +242,10 @@ component IconButton inherits Rectangle {
     in property <color> active-bg: Theme.border2;
     in property <color> active-fg: Theme.text;
     in property <color> idle-fg: #6F788B;
+    in property <color> hover-fg: Theme.muted;
+    in property <color> hover-bg: Theme.surface2;
+    // Mặc định lấy theo nhãn trợ năng.
+    in property <string> tooltip: root.label;
     callback clicked();
 
     width: 36px;
@@ -143,17 +253,25 @@ component IconButton inherits Rectangle {
     border-radius: 10px;
     border-width: 1px;
     border-color: Theme.border2;
-    background: active ? active-bg : (ta.has-hover ? Theme.surface2 : Theme.surface);
+    background: active ? active-bg : (ta.has-hover ? root.hover-bg : Theme.surface);
     animate background { duration: 120ms; }
 
     Icon {
         source: root.icon;
-        tint: root.active ? root.active-fg : (ta.has-hover ? Theme.muted : root.idle-fg);
+        tint: root.active ? root.active-fg : (ta.has-hover ? root.hover-fg : root.idle-fg);
     }
 
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    TipTrigger {
+        text: root.tooltip;
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        at: root.absolute-position;
+        w: root.width;
+        h: root.height;
     }
 
     accessible-role: button;
@@ -182,9 +300,17 @@ component Toggle inherits Rectangle {
         animate x { duration: 150ms; easing: ease-out; }
     }
 
-    TouchArea {
+    tgta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.toggled(); }
+    }
+    TipTrigger {
+        text: root.label;
+        hover: tgta.has-hover;
+        pressed: tgta.pressed;
+        at: root.absolute-position;
+        w: root.width;
+        h: root.height;
     }
 
     accessible-role: checkbox;
@@ -268,7 +394,8 @@ component Chip inherits Rectangle {
     in property <bool> multi;
     callback picked();
 
-    height: 34px;
+    // Khít khung chứa: 42px trừ lề 3px trên + dưới.
+    height: 36px;
     border-radius: 8px;
     background: chip.selected ? Theme.kind-color(chip.kind) : (ta.has-hover ? Theme.surface2 : transparent);
     animate background { duration: 120ms; }
@@ -317,6 +444,16 @@ component Chip inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.picked(); }
     }
+    TipTrigger {
+        text: root.multi
+            ? (root.chip.selected ? "Bỏ " + root.chip.label + " khỏi các thiết bị đang phát" : "Phát thêm ra " + root.chip.label)
+            : (root.chip.selected ? "Đang phát ra " + root.chip.label : "Chuyển sang " + root.chip.label);
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        at: root.absolute-position;
+        w: root.width;
+        h: root.height;
+    }
 
     accessible-role: button;
     accessible-label: chip.label;
@@ -345,6 +482,7 @@ component Pill inherits Rectangle {
     in property <bool> active;
     in property <color> active-bg: Theme.accent;
     in property <bool> has-icon: true;
+    in property <string> tooltip;
     callback clicked();
 
     height: 32px;
@@ -374,6 +512,14 @@ component Pill inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    TipTrigger {
+        text: root.tooltip;
+        hover: pta.has-hover;
+        pressed: pta.pressed;
+        at: root.absolute-position;
+        w: root.width;
+        h: root.height;
+    }
     accessible-role: button;
     accessible-label: label;
     accessible-checkable: true;
@@ -384,6 +530,7 @@ component Pill inherits Rectangle {
 component TextButton inherits Rectangle {
     in property <string> label;
     in property <image> icon;
+    in property <string> tooltip;
     callback clicked();
 
     height: 36px;
@@ -407,11 +554,20 @@ component TextButton inherits Rectangle {
             font-size: 13px;
             font-weight: 600;
             vertical-alignment: center;
+            min-width: self.preferred-width;
         }
     }
     bta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    TipTrigger {
+        text: root.tooltip;
+        hover: bta.has-hover;
+        pressed: bta.pressed;
+        at: root.absolute-position;
+        w: root.width;
+        h: root.height;
     }
     accessible-role: button;
     accessible-label: label;
@@ -452,48 +608,318 @@ component Field inherits Rectangle {
     }
 }
 
-// ---------- Một model trong trang Mô hình AI ----------
+// ---------- Trang Cài đặt ----------
 
-component ModelItem inherits Rectangle {
-    in property <ModelRow> m;
-    callback download();
-    callback delete();
-    callback remove();
+component Badge inherits Rectangle {
+    in property <string> label;
+    in property <color> fg: Theme.muted;
+    in property <color> bg: Theme.surface2;
+    height: 20px;
+    border-radius: 6px;
+    background: bg;
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Text {
+            text: root.label;
+            color: root.fg;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
 
-    min-height: 62px;
-    border-radius: 12px;
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <string> tooltip;
+    callback clicked();
+
+    height: 38px;
+    border-radius: 10px;
+    background: @linear-gradient(90deg, #008CFF 0%, #2450FF 55%, #8B3DFF 100%);
+    opacity: pta.pressed ? 0.85 : 1;
+    animate opacity { duration: 100ms; }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: pta.has-hover ? #FFFFFF1A : transparent;
+        animate background { duration: 120ms; }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 18px;
+        spacing: 8px;
+        alignment: center;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            tint: white;
+            size: 15px;
+        }
+        Text {
+            text: root.label;
+            color: white;
+            font-size: 13px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+    pta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    TipTrigger {
+        text: root.tooltip;
+        hover: pta.has-hover;
+        pressed: pta.pressed;
+        at: root.absolute-position;
+        w: root.width;
+        h: root.height;
+    }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+}
+
+// Thẻ một nhóm cài đặt: ô icon + tiêu đề + mô tả, nội dung bên dưới.
+component SettingsCard inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <color> tint: Theme.accent;
+    in property <string> action-label;
+    callback action();
+
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
+    border-radius: 16px;
 
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 10px;
-        padding-top: 10px;
-        padding-bottom: 10px;
-        spacing: 12px;
-
-        Rectangle {
-            y: (parent.height - self.height) / 2;
-            width: 10px;
-            height: 10px;
-            border-radius: 5px;
-            background: root.m.installed ? Theme.ok : root.m.busy ? Theme.speaker : Theme.border2;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 14px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 40px;
+                height: 40px;
+                border-radius: 12px;
+                background: root.tint.with-alpha(0.14);
+                Icon {
+                    source: root.icon;
+                    tint: root.tint;
+                    size: 19px;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 700;
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    color: Theme.dim;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+            if root.action-label != "": TextButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/plus.svg");
+                label: root.action-label;
+                tooltip: "Thêm model của riêng bạn";
+                clicked => { root.action(); }
+            }
         }
+        @children
+    }
+}
+
+// Một dòng cài đặt: tên + mô tả bên trái, điều khiển bên phải.
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    min-height: 44px;
+    HorizontalLayout {
+        spacing: 16px;
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
             spacing: 3px;
             Text {
-                text: root.m.label + (root.m.builtin ? "" : "  · tự thêm");
+                text: root.title;
                 color: Theme.text;
-                font-size: 14px;
+                font-size: 13px;
                 font-weight: 600;
-                overflow: elide;
             }
-            Text {
-                text: root.m.error != "" ? root.m.error : root.m.detail;
-                color: root.m.error != "" ? Theme.danger : Theme.dim;
+            if root.description != "": Text {
+                text: root.description;
+                color: Theme.dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+// Dòng đường dẫn thư mục (lưu phụ đề / model).
+component PathRow inherits Rectangle {
+    in property <string> title;
+    in property <string> path;
+    in property <string> note;
+    min-height: 44px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if root.note != "": Badge {
+                    y: (parent.height - self.height) / 2;
+                    label: root.note;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Rectangle {
+                height: 30px;
+                border-radius: 8px;
+                background: Theme.well;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("icons/folder.svg");
+                        tint: Theme.dim;
+                        size: 13px;
+                    }
+                    Text {
+                        text: root.path;
+                        color: Theme.muted;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: end;
+            HorizontalLayout {
+                spacing: 8px;
+                @children
+            }
+        }
+    }
+}
+
+// Một model trong danh sách (đặt trong khung danh sách, có vạch ngăn giữa các dòng).
+component ModelItem inherits Rectangle {
+    in property <ModelRow> m;
+    in property <bool> last;
+    callback download();
+    callback delete();
+    callback remove();
+    callback open-folder();
+
+    min-height: 70px;
+    background: hover.has-hover ? Theme.surface2.with-alpha(0.55) : transparent;
+    animate background { duration: 140ms; }
+
+    hover := TouchArea { }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 14px;
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: root.m.installed ? Theme.ok.with-alpha(0.13) : root.m.busy ? Theme.accent.with-alpha(0.14) : Theme.well;
+            border-width: root.m.installed || root.m.busy ? 0 : 1px;
+            border-color: Theme.border;
+            Icon {
+                source: root.m.installed ? @image-url("icons/check.svg") : @image-url("icons/download.svg");
+                tint: root.m.installed ? Theme.ok : root.m.busy ? Theme.accent : Theme.dim;
+                size: 16px;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 7px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.m.label;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if !root.m.builtin: Badge {
+                    y: (parent.height - self.height) / 2;
+                    label: "Tự thêm";
+                    fg: Theme.brand-pink;
+                    bg: Theme.brand-purple.with-alpha(0.16);
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            HorizontalLayout {
+                height: 20px;
+                spacing: 6px;
+                Badge {
+                    label: root.m.engine;
+                    fg: Theme.brand-cyan;
+                    bg: Theme.accent.with-alpha(0.14);
+                }
+                Badge { label: root.m.hw; }
+                if root.m.langs != "": Badge { label: root.m.langs; }
+                Text {
+                    text: root.m.size;
+                    color: Theme.dim;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            if root.m.error != "": Text {
+                text: root.m.error;
+                color: Theme.danger;
                 font-size: 12px;
                 wrap: word-wrap;
             }
@@ -507,36 +933,155 @@ component ModelItem inherits Rectangle {
                     height: 4px;
                     border-radius: 2px;
                     background: Theme.brand-gradient;
+                    animate width { duration: 200ms; }
                 }
             }
         }
+
         if root.m.busy: Text {
             text: root.m.progress >= 0 ? root.m.progress + "%" : "...";
             color: Theme.muted;
             font-size: 12px;
+            font-weight: 600;
             vertical-alignment: center;
         }
         if !root.m.installed && !root.m.busy: TextButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/download.svg");
             label: "Tải về";
+            tooltip: "Tải model về máy";
             clicked => { root.download(); }
         }
         if root.m.installed && !root.m.busy: IconButton {
             y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/folder.svg");
+            label: "Mở thư mục model " + root.m.label;
+            tooltip: "Mở thư mục";
+            idle-fg: Theme.muted;
+            hover-fg: Theme.text;
+            clicked => { root.open-folder(); }
+        }
+        if root.m.installed && !root.m.busy && !root.m.local: IconButton {
+            y: (parent.height - self.height) / 2;
             icon: @image-url("icons/trash.svg");
             label: "Xoá file model " + root.m.label;
-            idle-fg: Theme.muted;
+            tooltip: "Xoá model";
+            idle-fg: Theme.danger;
+            hover-fg: #FF6B7F;
+            hover-bg: Theme.danger.with-alpha(0.14);
             clicked => { root.delete(); }
         }
         if !root.m.builtin && !root.m.busy: IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/close.svg");
             label: "Gỡ " + root.m.label + " khỏi danh sách";
+            tooltip: "Gỡ khỏi danh sách";
             idle-fg: Theme.muted;
             clicked => { root.remove(); }
         }
     }
+
+    if !root.last: Rectangle {
+        x: 16px;
+        y: parent.height - 1px;
+        width: parent.width - 32px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+struct SwatchData {
+    c: color,
+    n: string,
+}
+
+// Ô chọn màu
+component Swatch inherits Rectangle {
+    in property <color> swatch;
+    in property <string> name;
+    in property <bool> selected;
+    callback picked();
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.text : (swta.has-hover ? Theme.dim : Theme.border2);
+    background: transparent;
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 6px;
+        background: root.swatch;
+        border-width: 1px;
+        border-color: #FFFFFF1F;
+    }
+    swta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+    TipTrigger {
+        text: root.name;
+        hover: swta.has-hover;
+        pressed: swta.pressed;
+        at: root.absolute-position;
+        w: root.width;
+        h: root.height;
+    }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.picked(); }
+}
+
+// Tab trong trang Cài đặt (rộng cố định để thanh chọn trượt mượt).
+component SettingsTab inherits Rectangle {
+    in property <string> label;
+    in property <string> count;
+    in property <bool> active;
+    callback clicked();
+    width: 150px;
+    height: 36px;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 7px;
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text : (sta.has-hover ? Theme.muted : Theme.dim);
+            font-size: 13px;
+            font-weight: root.active ? 700 : 600;
+            vertical-alignment: center;
+            animate color { duration: 150ms; }
+        }
+        if root.count != "": Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 18px;
+            min-width: 22px;
+            border-radius: 9px;
+            background: root.active ? Theme.accent : Theme.border2;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                Text {
+                    text: root.count;
+                    color: root.active ? Theme.ink : Theme.muted;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+    sta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
 }
 
 // ---------- Hàng ứng dụng ----------
@@ -547,25 +1092,64 @@ component AppRow inherits Rectangle {
     in property <bool> expanded;
     in property <bool> mixed;
     in property <bool> child;          // hàng con trong nhóm (thụt vào, không có nút ghim)
+    in property <bool> last;           // hàng con cuối cùng (đường nối dừng ở giữa hàng)
     callback select(string, bool);
     callback volume(int);
     callback mute();
     callback pin();
     callback caption();
     callback toggle-expand();
+    callback forget-tab();
 
     // Chế độ chọn nhiều thiết bị: bật sẵn nếu app đang phát ra nhiều thiết bị.
     property <bool> multi: app.multi;
 
+    // Nền / viền do khung nhóm bên ngoài vẽ; hàng chỉ sáng nhẹ khi rê chuột.
     height: child ? 58px : 68px;
-    border-radius: child ? 12px : 14px;
-    background: child ? #151920 : Theme.surface;
-    border-width: 1px;
-    border-color: multi ? Theme.border2 : Theme.border;
+    border-radius: 12px;
+    background: rowta.has-hover && (root.child || root.count > 1) ? #FFFFFF08 : transparent;
+    animate background { duration: 120ms; }
     opacity: app.muted ? 0.72 : 1;
 
+    // Bấm vào chỗ trống của hàng nhóm: mở / thu các luồng con.
+    rowta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: root.count > 1 ? pointer : default;
+        clicked => {
+            if (root.count > 1) { root.toggle-expand(); }
+        }
+        accessible-role: button;
+        accessible-label: root.count > 1 ? (root.expanded ? "Thu gọn " : "Mở rộng ") + root.count + " luồng của " + root.app.name : root.app.name;
+        accessible-action-default => { if (root.count > 1) { root.toggle-expand(); } }
+    }
+
+    // Đường nối cây: từ biểu tượng của hàng cha xuống từng hàng con.
+    if !root.child && root.count > 1 && root.expanded: Rectangle {
+        x: 33px;
+        y: (parent.height + 40px) / 2;
+        width: 2px;
+        height: parent.height - self.y;
+        background: #2E3542;
+    }
+    if root.child: Rectangle {
+        x: 33px;
+        y: 0;
+        width: 2px;
+        height: root.last ? parent.height / 2 + 1px : parent.height;
+        background: #2E3542;
+    }
+    if root.child: Rectangle {
+        x: 33px;
+        y: parent.height / 2 - 1px;
+        width: 22px;
+        height: 2px;
+        border-radius: 1px;
+        background: #2E3542;
+    }
+
     HorizontalLayout {
-        padding-left: root.child ? 30px : 14px;
+        padding-left: root.child ? 56px : 14px;
         padding-right: 14px;
         spacing: 10px;
 
@@ -575,11 +1159,18 @@ component AppRow inherits Rectangle {
             height: self.width;
             border-radius: root.child ? 8px : 11px;
             background: root.child ? root.app.tint.with-alpha(0.55) : root.app.tint;
-            Text {
+            clip: true;
+            if !root.app.has-art: Text {
                 text: root.app.initial;
                 color: Theme.text;
                 font-size: 16px;
                 font-weight: 700;
+            }
+            if root.app.has-art: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.app.art;
+                image-fit: cover;
             }
         }
 
@@ -587,12 +1178,63 @@ component AppRow inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             min-width: 150px;
-            Text {
-                text: root.app.name;
-                color: Theme.text;
-                font-size: 14px;
-                font-weight: 600;
-                overflow: elide;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.app.name;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                // Nhãn "Nhớ theo tab": bấm để bỏ nhớ thiết bị cho tab.
+                if root.app.tab-saved: tag := Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 18px;
+                    border-radius: 5px;
+                    background: tagta.has-hover ? Theme.danger.with-alpha(0.16) : Theme.accent.with-alpha(0.16);
+                    animate background { duration: 120ms; }
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        spacing: 4px;
+                        Text {
+                            text: "Nhớ theo tab";
+                            color: tagta.has-hover ? Theme.danger : Theme.brand-cyan;
+                            font-size: 10px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        if tagta.has-hover: Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/close.svg");
+                            tint: Theme.danger;
+                            size: 10px;
+                        }
+                    }
+                    tagta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.forget-tab(); }
+                        accessible-role: button;
+                        accessible-label: "Bỏ nhớ thiết bị cho tab này";
+                        accessible-action-default => { root.forget-tab(); }
+                    }
+                    TipTrigger {
+                        text: "Bấm để bỏ nhớ thiết bị cho tab này";
+                        hover: tagta.has-hover;
+                        pressed: tagta.pressed;
+                        at: tag.absolute-position;
+                        w: tag.width;
+                        h: tag.height;
+                    }
+                }
+                if root.count > 1: Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: root.expanded ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                    tint: Theme.dim;
+                    size: 14px;
+                }
+                Rectangle { horizontal-stretch: 1; }
             }
             Text {
                 text: root.mixed ? root.app.sub + " · thiết bị khác nhau" : root.app.sub;
@@ -600,40 +1242,6 @@ component AppRow inherits Rectangle {
                 font-size: 12px;
                 overflow: elide;
             }
-        }
-
-        if root.count > 1: Rectangle {
-            y: (parent.height - self.height) / 2;
-            height: 32px;
-            width: 56px;
-            border-radius: 9px;
-            background: exta.has-hover ? Theme.surface2 : Theme.well;
-            border-width: 1px;
-            border-color: Theme.border;
-            HorizontalLayout {
-                alignment: center;
-                spacing: 4px;
-                Icon {
-                    y: (parent.height - self.height) / 2;
-                    source: root.expanded ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
-                    tint: Theme.muted;
-                    size: 14px;
-                }
-                Text {
-                    text: root.count;
-                    color: Theme.text;
-                    font-size: 12px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-            }
-            exta := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.toggle-expand(); }
-            }
-            accessible-role: button;
-            accessible-label: (root.expanded ? "Thu gọn " : "Mở rộng ") + root.count + " luồng của " + root.app.name;
-            accessible-action-default => { root.toggle-expand(); }
         }
 
         Rectangle {
@@ -875,15 +1483,48 @@ export component AppWindow inherits Window {
     in property <[AppData]> apps;
     in property <[RuleData]> rules;
     in property <[AppGroup]> groups;
-    // Trang Mô hình AI
+    // Trang Cài đặt
+    in-out property <int> settings-tab: 0;
     in property <[ModelRow]> speech-models;
+    in property <string> speech-installed;
+    in property <string> translate-installed;
+    in property <[GpuRow]> gpus;
+    in property <string> save-dir;
+    in property <bool> save-dir-custom;
+    in property <string> models-dir;
+    in property <string> models-size;
+    // Kiểu phụ đề nổi
+    in property <int> cap-font-size: 24;
+    in property <string> cap-font: "Be Vietnam Pro";
+    in property <[string]> cap-fonts: ["Be Vietnam Pro"];   // danh sách đã lọc theo ô tìm
+    in property <int> cap-fonts-total;
+    in-out property <string> cap-font-query;
+    in property <color> cap-text: #FFFFFF;
+    in property <color> cap-tr: #FFE27A;
+    in property <color> cap-bg: #080A0E;
+    in property <int> cap-opacity: 78;
+    in property <int> cap-lines: 2;
+    property <[SwatchData]> text-swatches: [
+        { c: #FFFFFF, n: "Trắng" }, { c: #FFE27A, n: "Vàng" }, { c: #22E6FF, n: "Xanh ngọc" },
+        { c: #4ADE80, n: "Xanh lá" }, { c: #FF9AA8, n: "Hồng" }, { c: #C4B5FD, n: "Tím nhạt" },
+        { c: #F2A541, n: "Cam" }, { c: #0E1014, n: "Đen" },
+    ];
+    property <[SwatchData]> bg-swatches: [
+        { c: #080A0E, n: "Đen than" }, { c: #000000, n: "Đen" }, { c: #1F242E, n: "Xám đậm" },
+        { c: #0B2545, n: "Xanh đêm" }, { c: #2A1A3F, n: "Tím đậm" }, { c: #1F3A2E, n: "Xanh rêu" },
+        { c: #3A1F24, n: "Đỏ rượu" }, { c: #FFFFFF, n: "Trắng" },
+    ];
+    in-out property <bool> add-open;
+    in-out property <string> add-kind: "zipformer";
+    in-out property <string> add-name;
+    in-out property <string> add-source;
+    in-out property <string> add-langs;
     in property <[ModelRow]> translate-models;
     in property <string> compute-device: "cpu";
     in property <int> cpu-threads: 2;
     in property <int> max-threads: 8;
-    in property <string> gpu-text;
     in property <bool> gpu-available;
-    in property <string> add-message;
+    in-out property <string> add-message;
     in property <bool> add-error;
     in property <bool> fallback: true;
     in property <bool> connected;
@@ -894,6 +1535,7 @@ export component AppWindow inherits Window {
     callback set-stream-volume(int, int);
     callback toggle-stream-mute(int);
     callback toggle-pin(string, int);           // app-key, stream
+    callback forget-tab(int);                   // stream: bỏ nhớ thiết bị theo tab
     callback open-caption(int);                 // stream
     callback toggle-group(string);              // app-key
     callback select-group(string, string, bool);
@@ -905,6 +1547,30 @@ export component AppWindow inherits Window {
     callback set-compute-device(string);
     callback set-cpu-threads(int);
     callback add-model(string, string, string, string);   // loại, tên, nguồn, ngôn ngữ
+    callback model-open(string);
+    callback pick-model-source(string);                   // loại -> hộp thoại chọn thư mục / file
+    callback open-save-dir();
+    callback pick-save-dir();
+    callback reset-save-dir();
+    callback open-models-dir();
+    callback set-cap-font-size(int);
+    callback set-cap-font(string);
+    callback cap-font-search(string);
+    callback set-cap-text(color);
+    callback set-cap-tr(color);
+    callback set-cap-bg(color);
+    callback set-cap-opacity(int);
+    callback set-cap-lines(int);
+    callback reset-cap-style();
+
+    changed cap-font-query => { root.cap-font-search(self.cap-font-query); }
+
+    // Mở hộp thoại thêm model với loại cho trước.
+    function open-add-dialog(kind: string) {
+        root.add-kind = kind;
+        root.add-message = "";
+        root.add-open = true;
+    }
     callback toggle-fallback();
     callback set-default(string);
     callback set-device-volume(string, int);
@@ -972,8 +1638,8 @@ export component AppWindow inherits Window {
                         clicked => { root.page = 2; }
                     }
                     NavItem {
-                        icon: @image-url("icons/brain.svg");
-                        label: "Mô hình AI";
+                        icon: @image-url("icons/sliders.svg");
+                        label: "Cài đặt";
                         active: root.page == 3;
                         clicked => { root.page = 3; }
                     }
@@ -1030,7 +1696,7 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     spacing: 4px;
                     Text {
-                        text: root.page == 0 ? "Ứng dụng đang phát" : root.page == 1 ? "Thiết bị phát" : root.page == 2 ? "Quy tắc đã ghim" : "Mô hình AI";
+                        text: root.page == 0 ? "Ứng dụng đang phát" : root.page == 1 ? "Thiết bị phát" : root.page == 2 ? "Quy tắc đã ghim" : "Cài đặt";
                         color: Theme.text;
                         font-size: 26px;
                         font-weight: 700;
@@ -1040,18 +1706,19 @@ export component AppWindow inherits Window {
                         text: root.page == 0 ? "Chọn một hoặc nhiều thiết bị phát cho từng ứng dụng"
                             : root.page == 1 ? "Đặt thiết bị mặc định và âm lượng cho từng thiết bị"
                             : root.page == 2 ? "Ứng dụng được ghim sẽ luôn phát ra đúng các thiết bị này"
-                            : "Model nhận dạng giọng nói, model dịch và bộ xử lý — tất cả chạy trên máy";
+                            : "Bộ xử lý, thư mục lưu trữ và model AI — mọi thứ chạy ngay trên máy";
                         color: #9AA3B5;
                         font-size: 14px;
                     }
                 }
-                Rectangle {
+                // Chỉ hiện khi mất kết nối máy chủ âm thanh.
+                if !root.connected: Rectangle {
                     y: 4px;
                     height: 32px;
                     border-radius: 16px;
-                    background: Theme.surface;
+                    background: Theme.danger.with-alpha(0.12);
                     border-width: 1px;
-                    border-color: Theme.border;
+                    border-color: Theme.danger.with-alpha(0.4);
                     HorizontalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
@@ -1061,7 +1728,7 @@ export component AppWindow inherits Window {
                             width: 8px;
                             height: 8px;
                             border-radius: 4px;
-                            background: root.connected ? Theme.ok : Theme.danger;
+                            background: Theme.danger;
                         }
                         Text {
                             text: root.status;
@@ -1117,8 +1784,12 @@ export component AppWindow inherits Window {
                         width: parent.width;
                         alignment: start;
                         spacing: 10px;
-                        for g in root.groups: VerticalLayout {
-                            spacing: 6px;
+                        for g in root.groups: Rectangle {
+                          background: Theme.surface;
+                          border-radius: 14px;
+                          border-width: 1px;
+                          border-color: g.head.multi ? Theme.border2 : Theme.border;
+                          VerticalLayout {
                             AppRow {
                                 app: g.head;
                                 count: g.count;
@@ -1140,18 +1811,22 @@ export component AppWindow inherits Window {
                                 pin => { root.toggle-pin(g.head.key, g.head.stream); }
                                 caption => { root.open-caption(g.head.stream); }
                                 toggle-expand => { root.toggle-group(g.head.key); }
+                                forget-tab => { root.forget-tab(g.head.stream); }
                             }
                             if g.expanded: VerticalLayout {
-                                spacing: 6px;
-                                for a in g.streams: AppRow {
+                                padding-bottom: 6px;
+                                for a[i] in g.streams: AppRow {
                                     app: a;
                                     child: true;
+                                    last: i == g.streams.length - 1;
                                     select(dev, multi) => { root.select-device(a.stream, dev, multi); }
                                     volume(v) => { root.set-stream-volume(a.stream, v); }
                                     mute => { root.toggle-stream-mute(a.stream); }
                                     caption => { root.open-caption(a.stream); }
+                                    forget-tab => { root.forget-tab(a.stream); }
                                 }
                             }
+                          }
                         }
                     }
                 }
@@ -1248,6 +1923,14 @@ export component AppWindow inherits Window {
                                     mouse-cursor: pointer;
                                     clicked => { root.set-default(d.name); }
                                 }
+                                TipTrigger {
+                                    text: "Phát mọi âm thanh mới ra " + d.label;
+                                    hover: def-ta.has-hover;
+                                    pressed: def-ta.pressed;
+                                    at: parent.absolute-position;
+                                    w: parent.width;
+                                    h: parent.height;
+                                }
                                 accessible-role: button;
                                 accessible-label: "Đặt " + d.label + " làm mặc định";
                                 accessible-action-default => { root.set-default(d.name); }
@@ -1283,186 +1966,638 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ===== Trang Mô hình AI =====
-            if root.page == 3: Flickable {
+            // ===== Trang Cài đặt =====
+            if root.page == 3: VerticalLayout {
                 vertical-stretch: 1;
-                min-width: model-page.min-width;
-                content-height: model-page.preferred-height;
-                model-page := VerticalLayout {
-                    width: parent.width;
-                    alignment: start;
-                    spacing: 12px;
+                spacing: 18px;
 
-                    // Bộ xử lý
-                    Card {
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 12px;
-                            HorizontalLayout {
-                                spacing: 12px;
-                                Icon {
-                                    y: (parent.height - self.height) / 2;
-                                    source: @image-url("icons/cpu.svg");
-                                    tint: Theme.text;
-                                    size: 18px;
-                                }
-                                Text {
-                                    text: "Bộ xử lý";
-                                    color: Theme.text;
-                                    font-size: 15px;
-                                    font-weight: 700;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                Rectangle {
-                                    border-radius: 11px;
-                                    background: Theme.well;
-                                    border-width: 1px;
-                                    border-color: Theme.border;
-                                    HorizontalLayout {
-                                        padding: 3px;
-                                        spacing: 2px;
-                                        Pill {
-                                            label: "CPU";
-                                            icon: @image-url("icons/cpu.svg");
-                                            active: root.compute-device == "cpu";
-                                            clicked => { root.set-compute-device("cpu"); }
-                                        }
-                                        Pill {
-                                            label: "GPU (Vulkan)";
-                                            icon: @image-url("icons/monitor.svg");
-                                            active: root.compute-device == "gpu";
-                                            clicked => { root.set-compute-device("gpu"); }
-                                        }
-                                    }
-                                }
+                // Thanh tab, nền trượt theo tab đang chọn
+                HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 4 * 150px + 8px;
+                        height: 44px;
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        Rectangle {
+                            x: 4px + root.settings-tab * 150px;
+                            y: 4px;
+                            width: 150px;
+                            height: 36px;
+                            border-radius: 9px;
+                            background: Theme.surface2;
+                            border-width: 1px;
+                            border-color: Theme.border2;
+                            animate x { duration: 220ms; easing: ease-out; }
+                        }
+                        HorizontalLayout {
+                            padding: 4px;
+                            SettingsTab {
+                                label: "Chung";
+                                active: root.settings-tab == 0;
+                                clicked => { root.settings-tab = 0; }
                             }
-                            Text {
-                                text: root.gpu-text;
-                                color: root.gpu-available ? Theme.muted : Theme.dim;
-                                font-size: 12px;
-                                wrap: word-wrap;
+                            SettingsTab {
+                                label: "Nhận dạng";
+                                count: root.speech-installed;
+                                active: root.settings-tab == 1;
+                                clicked => { root.settings-tab = 1; }
                             }
-                            HorizontalLayout {
-                                spacing: 12px;
-                                Text {
-                                    text: "Số luồng CPU";
-                                    color: Theme.text;
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                    width: 120px;
-                                }
-                                VolumeSlider {
-                                    y: (parent.height - self.height) / 2;
-                                    horizontal-stretch: 1;
-                                    value: root.cpu-threads;
-                                    maximum: root.max-threads;
-                                    label: "Số luồng CPU";
-                                    changed(v) => { root.set-cpu-threads(max(1, v)); }
-                                }
-                                Text {
-                                    text: root.cpu-threads + " / " + root.max-threads;
-                                    color: Theme.muted;
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                    width: 56px;
-                                    horizontal-alignment: right;
-                                }
+                            SettingsTab {
+                                label: "Dịch phụ đề";
+                                count: root.translate-installed;
+                                active: root.settings-tab == 2;
+                                clicked => { root.settings-tab = 2; }
+                            }
+                            SettingsTab {
+                                label: "Kiểu phụ đề";
+                                active: root.settings-tab == 3;
+                                clicked => { root.settings-tab = 3; }
                             }
                         }
                     }
+                }
 
-                    SectionTitle { text: "NHẬN DẠNG GIỌNG NÓI"; }
-                    for m in root.speech-models: ModelItem {
-                        m: m;
-                        download => { root.model-download(m.id); }
-                        delete => { root.model-delete(m.id); }
-                        remove => { root.model-remove(m.id); }
-                    }
+                Flickable {
+                    vertical-stretch: 1;
+                    min-width: settings-body.min-width;
+                    content-height: settings-body.preferred-height;
+                    settings-body := VerticalLayout {
+                        width: parent.width;
+                        alignment: start;
+                        spacing: 16px;
+                        padding-bottom: 8px;
 
-                    SectionTitle { text: "DỊCH"; }
-                    for m in root.translate-models: ModelItem {
-                        m: m;
-                        download => { root.model-download(m.id); }
-                        delete => { root.model-delete(m.id); }
-                        remove => { root.model-remove(m.id); }
-                    }
-
-                    // Thêm model
-                    SectionTitle { text: "THÊM MODEL"; }
-                    add-card := Card {
-                        in-out property <string> kind: "zipformer";
-                        in-out property <string> name;
-                        in-out property <string> source;
-                        in-out property <string> langs;
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 10px;
+                        // ----- Chung -----
+                        if root.settings-tab == 0: SettingsCard {
+                            icon: @image-url("icons/cpu.svg");
+                            title: "Bộ xử lý";
+                            subtitle: "Whisper chạy được trên GPU mọi hãng qua Vulkan, không cần CUDA. Zipformer và dịch chạy CPU.";
+                            SettingRow {
+                                title: "Chạy nhận dạng bằng";
+                                description: root.compute-device == "gpu" && !root.gpu-available
+                                    ? "Máy chưa có GPU Vulkan dùng được nên đang chạy CPU."
+                                    : "Áp dụng cho model Whisper.";
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        border-radius: 11px;
+                                        background: Theme.well;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding: 3px;
+                                            spacing: 2px;
+                                            Pill {
+                                                label: "CPU";
+                                                tooltip: "Chạy nhận dạng bằng CPU";
+                                                icon: @image-url("icons/cpu.svg");
+                                                active: root.compute-device == "cpu";
+                                                clicked => { root.set-compute-device("cpu"); }
+                                            }
+                                            Pill {
+                                                label: "GPU (Vulkan)";
+                                                tooltip: "Chạy Whisper bằng card đồ hoạ qua Vulkan";
+                                                icon: @image-url("icons/monitor.svg");
+                                                active: root.compute-device == "gpu";
+                                                clicked => { root.set-compute-device("gpu"); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Rectangle {
-                                border-radius: 11px;
+                                border-radius: 12px;
                                 background: Theme.well;
                                 border-width: 1px;
                                 border-color: Theme.border;
-                                HorizontalLayout {
-                                    padding: 3px;
-                                    spacing: 2px;
-                                    Pill {
-                                        label: "Nhận dạng · Zipformer";
-                                        has-icon: false;
-                                        active: add-card.kind == "zipformer";
-                                        clicked => { add-card.kind = "zipformer"; }
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 10px;
+                                    if root.gpus.length == 0: Text {
+                                        text: "Không tìm thấy card đồ hoạ.";
+                                        color: Theme.dim;
+                                        font-size: 12px;
                                     }
-                                    Pill {
-                                        label: "Nhận dạng · Whisper";
-                                        has-icon: false;
-                                        active: add-card.kind == "whisper";
-                                        clicked => { add-card.kind = "whisper"; }
-                                    }
-                                    Pill {
-                                        label: "Dịch · CTranslate2";
-                                        has-icon: false;
-                                        active: add-card.kind == "translate";
-                                        clicked => { add-card.kind = "translate"; }
+                                    for g in root.gpus: HorizontalLayout {
+                                        spacing: 10px;
+                                        Icon {
+                                            y: (parent.height - self.height) / 2;
+                                            source: @image-url("icons/monitor.svg");
+                                            tint: g.ok ? Theme.text : Theme.dim;
+                                            size: 15px;
+                                        }
+                                        Text {
+                                            text: g.name;
+                                            color: Theme.text;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        Badge {
+                                            y: (parent.height - self.height) / 2;
+                                            label: g.status;
+                                            fg: g.ok ? Theme.ok : Theme.danger;
+                                            bg: g.ok ? Theme.ok.with-alpha(0.13) : Theme.danger.with-alpha(0.13);
+                                        }
+                                        Text {
+                                            text: g.note;
+                                            color: Theme.dim;
+                                            font-size: 12px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
                                     }
                                 }
                             }
-                            Field {
-                                label: "Tên model";
-                                placeholder: "Tên hiển thị, VD: Tiếng Hàn streaming";
-                                text <=> add-card.name;
-                            }
-                            Field {
-                                label: "Nguồn model";
-                                placeholder: add-card.kind == "translate"
-                                    ? "Repo Hugging Face (VD: gaudi/opus-mt-en-ja-ctranslate2), URL .tar.gz hoặc thư mục"
-                                    : add-card.kind == "whisper"
-                                    ? "URL file ggml .bin, repo HF (user/repo:file.bin) hoặc đường dẫn file"
-                                    : "URL gói .tar.bz2 của sherpa-onnx hoặc thư mục trên máy";
-                                text <=> add-card.source;
-                            }
-                            Field {
-                                label: "Ngôn ngữ";
-                                placeholder: add-card.kind == "translate"
-                                    ? "Cặp ngôn ngữ, VD: en-ja (để trống nếu là model đa ngôn ngữ kiểu M2M100)"
-                                    : "Mã ngôn ngữ, VD: ko — hoặc vi,en — hoặc auto";
-                                text <=> add-card.langs;
-                            }
-                            HorizontalLayout {
-                                spacing: 12px;
-                                TextButton {
-                                    icon: @image-url("icons/plus.svg");
-                                    label: "Thêm model";
-                                    clicked => {
-                                        root.add-model(add-card.kind, add-card.name, add-card.source, add-card.langs);
+                            Divider { }
+                            SettingRow {
+                                title: "Số luồng CPU";
+                                description: "Nhiều luồng nhận dạng nhanh hơn nhưng tốn CPU hơn.";
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    VolumeSlider {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 220px;
+                                        value: root.cpu-threads;
+                                        maximum: root.max-threads;
+                                        label: "Số luồng CPU";
+                                        changed(v) => { root.set-cpu-threads(max(1, v)); }
                                     }
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 56px;
+                                        height: 28px;
+                                        border-radius: 8px;
+                                        background: Theme.well;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        Text {
+                                            text: root.cpu-threads + " / " + root.max-threads;
+                                            color: Theme.text;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.settings-tab == 0: SettingsCard {
+                            icon: @image-url("icons/folder.svg");
+                            title: "Lưu trữ";
+                            subtitle: "Nơi lưu phụ đề (.txt / .srt) và các model đã tải.";
+                            tint: Theme.speaker;
+                            PathRow {
+                                title: "Phụ đề đã lưu";
+                                path: root.save-dir;
+                                note: root.save-dir-custom ? "Tuỳ chọn" : "Mặc định";
+                                TextButton {
+                                    icon: @image-url("icons/folder.svg");
+                                    label: "Mở";
+                                    tooltip: "Mở thư mục phụ đề đã lưu";
+                                    clicked => { root.open-save-dir(); }
+                                }
+                                TextButton {
+                                    icon: @image-url("icons/sliders.svg");
+                                    label: "Đổi thư mục…";
+                                    tooltip: "Chọn thư mục khác để lưu phụ đề";
+                                    clicked => { root.pick-save-dir(); }
+                                }
+                                if root.save-dir-custom: IconButton {
+                                    icon: @image-url("icons/close.svg");
+                                    label: "Về thư mục mặc định";
+                                    idle-fg: Theme.muted;
+                                    clicked => { root.reset-save-dir(); }
+                                }
+                            }
+                            Divider { }
+                            PathRow {
+                                title: "Model AI";
+                                path: root.models-dir;
+                                note: root.models-size;
+                                TextButton {
+                                    icon: @image-url("icons/folder.svg");
+                                    label: "Mở";
+                                    tooltip: "Mở thư mục chứa model AI";
+                                    clicked => { root.open-models-dir(); }
+                                }
+                            }
+                        }
+
+                        if root.settings-tab == 0: SettingsCard {
+                            icon: @image-url("icons/headphones.svg");
+                            title: "Âm thanh";
+                            tint: Theme.brand-purple;
+                            SettingRow {
+                                title: "Tự về loa máy khi Bluetooth ngắt";
+                                description: "Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về.";
+                                VerticalLayout {
+                                    alignment: center;
+                                    Toggle {
+                                        on: root.fallback;
+                                        label: "Tự về loa máy khi Bluetooth ngắt";
+                                        toggled => { root.toggle-fallback(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ----- Nhận dạng giọng nói -----
+                        if root.settings-tab == 1: SettingsCard {
+                            icon: @image-url("icons/captions.svg");
+                            title: "Nhận dạng giọng nói";
+                            action-label: "Thêm";
+                            action => { root.open-add-dialog(root.add-kind == "translate" ? "zipformer" : root.add-kind); }
+                            Rectangle {
+                                border-radius: 12px;
+                                background: Theme.well;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                clip: true;
+                                VerticalLayout {
+                                    for m[i] in root.speech-models: ModelItem {
+                                        m: m;
+                                        last: i == root.speech-models.length - 1;
+                                        download => { root.model-download(m.id); }
+                                        delete => { root.model-delete(m.id); }
+                                        remove => { root.model-remove(m.id); }
+                                        open-folder => { root.model-open(m.id); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ----- Kiểu phụ đề -----
+                        if root.settings-tab == 3: SettingsCard {
+                            icon: @image-url("icons/captions.svg");
+                            title: "Phụ đề nổi";
+                            subtitle: "Cỡ chữ, phông và màu của khung phụ đề nổi trên màn hình. Thay đổi áp dụng ngay.";
+                            tint: Theme.brand-cyan;
+
+                            // Xem trước
+                            Rectangle {
+                                height: max(200px, demo-box.height + 56px);
+                                border-radius: 12px;
+                                clip: true;
+                                background: @linear-gradient(135deg, #1B2A44 0%, #3B2A55 50%, #5A3A1C 100%);
+                                Rectangle {
+                                    x: parent.width * 0.62;
+                                    y: -40px;
+                                    width: 220px;
+                                    height: 220px;
+                                    border-radius: 110px;
+                                    background: #FFFFFF10;
+                                }
+                                Rectangle {
+                                    x: 30px;
+                                    y: 40px;
+                                    width: 120px;
+                                    height: 120px;
+                                    border-radius: 60px;
+                                    background: #22E6FF14;
                                 }
                                 Text {
-                                    text: root.add-message;
-                                    color: root.add-error ? Theme.danger : Theme.ok;
-                                    font-size: 12px;
-                                    vertical-alignment: center;
-                                    wrap: word-wrap;
-                                    horizontal-stretch: 1;
+                                    x: 14px;
+                                    y: 10px;
+                                    text: "Xem trước";
+                                    color: #FFFFFFAA;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                }
+                                demo-box := Rectangle {
+                                    width: min(parent.width - 40px, 680px);
+                                    height: demo-l.preferred-height;
+                                    x: (parent.width - self.width) / 2;
+                                    y: parent.height - self.height - 18px;
+                                    border-radius: 10px;
+                                    background: root.cap-bg.with-alpha(root.cap-opacity / 100);
+                                    demo-l := VerticalLayout {
+                                        padding-left: 18px;
+                                        padding-right: 18px;
+                                        padding-top: 10px;
+                                        padding-bottom: 12px;
+                                        spacing: 4px;
+                                        Text {
+                                            text: "Xin chào, đây là phụ đề mẫu để bạn xem trước kiểu chữ.";
+                                            color: root.cap-text;
+                                            font-family: root.cap-font;
+                                            font-size: root.cap-font-size * 1px;
+                                            font-weight: 500;
+                                            wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: "Hello, this is a sample caption to preview the style.";
+                                            color: root.cap-tr;
+                                            font-family: root.cap-font;
+                                            font-size: root.cap-font-size * 1px;
+                                            font-weight: 500;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingRow {
+                                title: "Cỡ chữ";
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    VolumeSlider {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 220px;
+                                        value: root.cap-font-size;
+                                        maximum: 56;
+                                        label: "Cỡ chữ phụ đề";
+                                        changed(v) => { root.set-cap-font-size(max(9, v)); }
+                                    }
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 56px;
+                                        height: 28px;
+                                        border-radius: 8px;
+                                        background: Theme.well;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        Text {
+                                            text: root.cap-font-size + " px";
+                                            color: Theme.text;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                        }
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                title: "Số dòng hiển thị";
+                                description: "Mỗi phần (gốc / bản dịch) hiện tối đa ngần này dòng cuối.";
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        border-radius: 11px;
+                                        background: Theme.well;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding: 3px;
+                                            spacing: 2px;
+                                            for n in [1, 2, 3, 4]: Pill {
+                                                width: 44px;
+                                                has-icon: false;
+                                                label: n;
+                                                tooltip: n + " dòng";
+                                                active: root.cap-lines == n;
+                                                clicked => { root.set-cap-lines(n); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Divider { }
+                            SettingRow {
+                                title: "Phông chữ";
+                                VerticalLayout {
+                                    alignment: center;
+                                    font-btn := Rectangle {
+                                        // Danh sách mở ra có thể nằm ngay dưới con trỏ: bỏ qua cú nhả chuột
+                                        // của chính lần bấm mở (chỉ nhận chọn sau 300 ms).
+                                        property <bool> armed;
+                                        width: 300px;
+                                        height: 38px;
+                                        border-radius: 10px;
+                                        background: fbta.has-hover ? Theme.surface2 : Theme.well;
+                                        border-width: 1px;
+                                        border-color: fbta.has-hover ? Theme.border2 : Theme.border;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 10px;
+                                            spacing: 8px;
+                                            Text {
+                                                text: root.cap-font;
+                                                font-family: root.cap-font;
+                                                color: Theme.text;
+                                                font-size: 14px;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                horizontal-stretch: 1;
+                                            }
+                                            Icon {
+                                                y: (parent.height - self.height) / 2;
+                                                source: @image-url("icons/chevron-down.svg");
+                                                tint: Theme.muted;
+                                                size: 14px;
+                                            }
+                                        }
+                                        fbta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.cap-font-query = "";
+                                                root.cap-font-search("");
+                                                font-btn.armed = false;
+                                                arm-timer.running = true;
+                                                font-popup.show();
+                                            }
+                                        }
+                                        TipTrigger {
+                                            text: "Chọn phông chữ trong hệ thống";
+                                            hover: fbta.has-hover;
+                                            pressed: fbta.pressed;
+                                            at: font-btn.absolute-position;
+                                            w: font-btn.width;
+                                            h: font-btn.height;
+                                        }
+                                        arm-timer := Timer {
+                                            interval: 300ms;
+                                            running: false;
+                                            triggered => {
+                                                font-btn.armed = true;
+                                                self.running = false;
+                                            }
+                                        }
+                                        accessible-role: combobox;
+                                        accessible-label: "Phông chữ phụ đề";
+                                        accessible-value: root.cap-font;
+                                        accessible-action-default => { font-popup.show(); }
+
+                                        font-popup := PopupWindow {
+                                            x: 0;
+                                            y: parent.height + 6px;
+                                            width: 300px;
+                                            height: 400px;
+                                            close-policy: close-on-click-outside;
+                                            Rectangle {
+                                                background: Theme.surface;
+                                                border-radius: 12px;
+                                                border-width: 1px;
+                                                border-color: Theme.border2;
+                                                drop-shadow-blur: 18px;
+                                                drop-shadow-color: #00000099;
+                                                VerticalLayout {
+                                                    padding: 8px;
+                                                    spacing: 6px;
+                                                    Field {
+                                                        label: "Tìm font";
+                                                        placeholder: "Tìm font…";
+                                                        text <=> root.cap-font-query;
+                                                    }
+                                                    Text {
+                                                        text: root.cap-fonts.length + " / " + root.cap-fonts-total + " font";
+                                                        color: Theme.dim;
+                                                        font-size: 11px;
+                                                    }
+                                                    ListView {
+                                                        vertical-stretch: 1;
+                                                        // Thanh cuộn mặc định không hợp giao diện: ẩn, vẫn cuộn bằng chuột.
+                                                        vertical-scrollbar-policy: always-off;
+                                                        horizontal-scrollbar-policy: always-off;
+                                                        for f in root.cap-fonts: Rectangle {
+                                                            height: 36px;
+                                                            border-radius: 8px;
+                                                            background: f == root.cap-font ? Theme.accent.with-alpha(0.18) : (fta2.has-hover ? Theme.surface2 : transparent);
+                                                            HorizontalLayout {
+                                                                padding-left: 10px;
+                                                                padding-right: 10px;
+                                                                spacing: 8px;
+                                                                Text {
+                                                                    text: f;
+                                                                    font-family: f;
+                                                                    color: f == root.cap-font ? Theme.text : Theme.muted;
+                                                                    font-size: 14px;
+                                                                    vertical-alignment: center;
+                                                                    overflow: elide;
+                                                                    horizontal-stretch: 1;
+                                                                }
+                                                                if f == root.cap-font: Icon {
+                                                                    y: (parent.height - self.height) / 2;
+                                                                    source: @image-url("icons/check.svg");
+                                                                    tint: Theme.accent;
+                                                                    size: 14px;
+                                                                }
+                                                            }
+                                                            fta2 := TouchArea {
+                                                                mouse-cursor: pointer;
+                                                                clicked => {
+                                                                    if (font-btn.armed) {
+                                                                        root.set-cap-font(f);
+                                                                        font-popup.close();
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Divider { }
+                            SettingRow {
+                                title: "Màu chữ";
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for sw in root.text-swatches: Swatch {
+                                        y: (parent.height - self.height) / 2;
+                                        swatch: sw.c;
+                                        name: sw.n;
+                                        selected: sw.c == root.cap-text;
+                                        picked => { root.set-cap-text(sw.c); }
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                title: "Màu chữ bản dịch";
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for sw in root.text-swatches: Swatch {
+                                        y: (parent.height - self.height) / 2;
+                                        swatch: sw.c;
+                                        name: sw.n;
+                                        selected: sw.c == root.cap-tr;
+                                        picked => { root.set-cap-tr(sw.c); }
+                                    }
+                                }
+                            }
+                            Divider { }
+                            SettingRow {
+                                title: "Màu nền";
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for sw in root.bg-swatches: Swatch {
+                                        y: (parent.height - self.height) / 2;
+                                        swatch: sw.c;
+                                        name: sw.n;
+                                        selected: sw.c == root.cap-bg;
+                                        picked => { root.set-cap-bg(sw.c); }
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                title: "Độ đậm nền";
+                                description: "0% là nền trong suốt hoàn toàn.";
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    VolumeSlider {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 220px;
+                                        value: root.cap-opacity;
+                                        maximum: 100;
+                                        label: "Độ đậm nền phụ đề";
+                                        changed(v) => { root.set-cap-opacity(v); }
+                                    }
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 56px;
+                                        height: 28px;
+                                        border-radius: 8px;
+                                        background: Theme.well;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        Text {
+                                            text: root.cap-opacity + "%";
+                                            color: Theme.text;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                        }
+                                    }
+                                }
+                            }
+                            Divider { }
+                            HorizontalLayout {
+                                alignment: end;
+                                TextButton {
+                                    icon: @image-url("icons/eraser.svg");
+                                    label: "Về mặc định";
+                                    tooltip: "Trả kiểu phụ đề về mặc định";
+                                    clicked => { root.reset-cap-style(); }
+                                }
+                            }
+                        }
+
+                        // ----- Dịch -----
+                        if root.settings-tab == 2: SettingsCard {
+                            icon: @image-url("icons/languages.svg");
+                            title: "Dịch phụ đề";
+                            action-label: "Thêm";
+                            action => { root.open-add-dialog("translate"); }
+                            tint: Theme.brand-purple;
+                            Rectangle {
+                                border-radius: 12px;
+                                background: Theme.well;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                clip: true;
+                                VerticalLayout {
+                                    for m[i] in root.translate-models: ModelItem {
+                                        m: m;
+                                        last: i == root.translate-models.length - 1;
+                                        download => { root.model-download(m.id); }
+                                        delete => { root.model-delete(m.id); }
+                                        remove => { root.model-remove(m.id); }
+                                        open-folder => { root.model-open(m.id); }
+                                    }
                                 }
                             }
                         }
@@ -1528,6 +2663,206 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    // ----- Hộp thoại thêm model -----
+    if root.add-open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #05070ACC;
+        TouchArea {
+            clicked => { root.add-open = false; }
+        }
+        Rectangle {
+            width: min(680px, root.width - 64px);
+            height: dialog-body.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: max(24px, (parent.height - self.height) / 2);
+            background: Theme.surface;
+            border-radius: 18px;
+            border-width: 1px;
+            border-color: Theme.border2;
+            drop-shadow-blur: 40px;
+            drop-shadow-color: #000000A0;
+            // Bấm trong hộp thoại không đóng nó.
+            TouchArea { }
+            dialog-body := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 12px;
+                        background: (root.add-kind == "translate" ? Theme.brand-purple : Theme.accent).with-alpha(0.14);
+                        Icon {
+                            source: root.add-kind == "translate" ? @image-url("icons/languages.svg") : @image-url("icons/captions.svg");
+                            tint: root.add-kind == "translate" ? Theme.brand-purple : Theme.accent;
+                            size: 19px;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: root.add-kind == "translate" ? "Thêm model dịch" : "Thêm model nhận dạng";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "URL, Hugging Face, hoặc thư mục / file có sẵn trên máy.";
+                            color: Theme.dim;
+                            font-size: 12px;
+                        }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/close.svg");
+                        label: "Đóng";
+                        tooltip: "Đóng";
+                        idle-fg: Theme.muted;
+                        clicked => { root.add-open = false; }
+                    }
+                }
+
+
+                if root.add-kind != "translate": HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        border-radius: 11px;
+                        background: Theme.well;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding: 3px;
+                            spacing: 2px;
+                            Pill {
+                                label: "Nhận dạng · Zipformer";
+                                tooltip: "Model streaming của sherpa-onnx, ra chữ liên tục";
+                                icon: @image-url("icons/captions.svg");
+                                active: root.add-kind == "zipformer";
+                                clicked => { root.add-kind = "zipformer"; }
+                            }
+                            Pill {
+                                label: "Nhận dạng · Whisper";
+                                tooltip: "Model ggml của whisper.cpp, chính xác hơn";
+                                icon: @image-url("icons/captions.svg");
+                                active: root.add-kind == "whisper";
+                                clicked => { root.add-kind = "whisper"; }
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Tên hiển thị";
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    Field {
+                        label: "Tên model";
+                        placeholder: "VD: Tiếng Hàn streaming";
+                        text <=> root.add-name;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Nguồn";
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field {
+                            horizontal-stretch: 1;
+                            label: "Nguồn model";
+                            placeholder: root.add-kind == "translate"
+                                ? "Repo Hugging Face (VD: gaudi/opus-mt-en-ja-ctranslate2), URL .tar.gz hoặc thư mục"
+                                : root.add-kind == "whisper"
+                                ? "URL file ggml .bin, repo HF (user/repo:file.bin) hoặc file trên máy"
+                                : "URL gói .tar.bz2 của sherpa-onnx hoặc thư mục trên máy";
+                            text <=> root.add-source;
+                        }
+                        TextButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/folder.svg");
+                            label: root.add-kind == "whisper" ? "Chọn file…" : "Chọn thư mục…";
+                            tooltip: root.add-kind == "whisper" ? "Chọn file model .bin trên máy" : "Chọn thư mục model trên máy";
+                            clicked => { root.pick-model-source(root.add-kind); }
+                        }
+                    }
+                    Text {
+                        text: root.add-kind == "translate"
+                            ? "Thư mục cần có model.bin của CTranslate2 và file từ điển / sentencepiece."
+                            : root.add-kind == "whisper"
+                            ? "File ggml *.bin của whisper.cpp, hoặc thư mục chứa nó."
+                            : "Thư mục cần có tokens.txt và encoder / decoder / joiner *.onnx.";
+                        color: Theme.dim;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Ngôn ngữ";
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    Field {
+                        label: "Ngôn ngữ";
+                        placeholder: root.add-kind == "translate"
+                            ? "Cặp ngôn ngữ, VD: en-ja (để trống nếu là model đa ngôn ngữ kiểu M2M100)"
+                            : "Mã ngôn ngữ, VD: ko — hoặc vi,en — hoặc auto";
+                        text <=> root.add-langs;
+                    }
+                }
+
+                Divider { }
+
+                HorizontalLayout {
+                    spacing: 14px;
+                    PrimaryButton {
+                        icon: @image-url("icons/plus.svg");
+                        label: "Thêm model";
+                        tooltip: "Thêm model vào danh sách";
+                        clicked => {
+                            root.add-model(root.add-kind, root.add-name, root.add-source, root.add-langs);
+                        }
+                    }
+                    Text {
+                        text: root.add-message;
+                        color: root.add-error ? Theme.danger : Theme.ok;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Lớp tooltip dùng chung, nằm trên mọi thứ.
+    TipLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
     }
 }
 
@@ -1650,6 +2985,14 @@ export component TrayPopup inherits Window {
                                     mouse-cursor: pointer;
                                     clicked => { root.set-default(d.name); }
                                 }
+                                TipTrigger {
+                                    text: "Đặt " + d.label + " làm thiết bị mặc định";
+                                    hover: dta.has-hover;
+                                    pressed: dta.pressed;
+                                    at: parent.absolute-position;
+                                    w: parent.width;
+                                    h: parent.height;
+                                }
                                 accessible-role: button;
                                 accessible-label: "Đặt " + d.label + " làm mặc định";
                                 accessible-checkable: true;
@@ -1741,6 +3084,14 @@ export component TrayPopup inherits Window {
                                                     mouse-cursor: pointer;
                                                     clicked => { root.select-device(a.stream, c.name); }
                                                 }
+                                                TipTrigger {
+                                                    text: "Chuyển " + a.name + " sang " + c.label;
+                                                    hover: cta.has-hover;
+                                                    pressed: cta.pressed;
+                                                    at: parent.absolute-position;
+                                                    w: parent.width;
+                                                    h: parent.height;
+                                                }
                                                 accessible-role: button;
                                                 accessible-label: c.label;
                                                 accessible-checkable: true;
@@ -1763,6 +3114,14 @@ export component TrayPopup inherits Window {
                                         ccta := TouchArea {
                                             mouse-cursor: pointer;
                                             clicked => { root.open-caption(a.stream); }
+                                        }
+                                        TipTrigger {
+                                            text: "Phụ đề trực tiếp cho " + a.name;
+                                            hover: ccta.has-hover;
+                                            pressed: ccta.pressed;
+                                            at: parent.absolute-position;
+                                            w: parent.width;
+                                            h: parent.height;
                                         }
                                         accessible-role: button;
                                         accessible-label: "Phụ đề cho " + a.name;
@@ -1800,6 +3159,14 @@ export component TrayPopup inherits Window {
                         mouse-cursor: pointer;
                         clicked => { root.open-main(); }
                     }
+                    TipTrigger {
+                        text: "Mở cửa sổ chính của Switch Sound";
+                        hover: fta.has-hover;
+                        pressed: fta.pressed;
+                        at: parent.absolute-position;
+                        w: parent.width;
+                        h: parent.height;
+                    }
                     accessible-role: button;
                     accessible-label: "Mở cửa sổ chính";
                     accessible-action-default => { root.open-main(); }
@@ -1810,6 +3177,14 @@ export component TrayPopup inherits Window {
 
     public function focus-popup() {
         fs.focus();
+    }
+
+    // Lớp tooltip dùng chung, nằm trên mọi thứ.
+    TipLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
     }
 }
 
@@ -1991,6 +3366,14 @@ export component CaptionWindow inherits Window {
                     mouse-cursor: pointer;
                     clicked => { md-popup.show(); }
                 }
+                TipTrigger {
+                    text: "Chọn model nhận dạng giọng nói";
+                    hover: mdta.has-hover;
+                    pressed: mdta.pressed;
+                    at: parent.absolute-position;
+                    w: parent.width;
+                    h: parent.height;
+                }
                 accessible-role: combobox;
                 accessible-label: "Model nhận dạng";
                 accessible-value: root.model-options[root.model-index];
@@ -2029,6 +3412,14 @@ export component CaptionWindow inherits Window {
                 trta := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { tr-popup.show(); }
+                }
+                TipTrigger {
+                    text: "Chọn ngôn ngữ dịch phụ đề";
+                    hover: trta.has-hover;
+                    pressed: trta.pressed;
+                    at: parent.absolute-position;
+                    w: parent.width;
+                    h: parent.height;
                 }
                 accessible-role: combobox;
                 accessible-label: "Ngôn ngữ dịch";
@@ -2229,6 +3620,14 @@ export component CaptionWindow inherits Window {
             }
         }
     }
+
+    // Lớp tooltip dùng chung, nằm trên mọi thứ.
+    TipLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
 }
 
 // ---------- Phụ đề nổi trên màn hình (mỗi nguồn một khung) ----------
@@ -2278,21 +3677,79 @@ export component CaptionOverlay inherits Window {
     in-out property <int> font-size: 24;
     in-out property <length> box-width: 760px;
     in property <float> opacity-level: 0.78;
+    // Kiểu chữ (trang Cài đặt > Kiểu phụ đề)
+    in property <string> font-family: "Be Vietnam Pro";
+    in property <color> text-color: #FFFFFF;
+    in property <color> translation-color: #FFE27A;
+    in property <color> bg-color: #080A0E;
+    // Số dòng tối đa của mỗi phần (gốc / dịch); chữ cũ trôi lên và bị ẩn.
+    in property <int> max-lines: 2;
 
     callback drag-by(length, length);
+    callback font-size-changed(int);
     callback close-overlay();
     callback cycle-mode();
 
     property <bool> show-original: root.mode != "translation" || !root.translating;
     property <bool> show-translation: root.translating && root.mode != "original";
-    property <length> line-h: root.font-size * 1.55px;
-    property <bool> hovering: drag.has-hover || b1.hovered || b2.hovered || b3.hovered || b4.hovered || resize.has-hover;
+    // Chiều cao thật của một dòng (đo bằng chữ mẫu cùng phông / cỡ) để cắt đúng ranh giới dòng.
+    property <length> line-h: probe.preferred-height;
+    property <bool> hovering: drag.has-hover || strip.has-hover || b1.hovered || b2.hovered || b3.hovered || b4.hovered || resize.has-hover;
     property <bool> empty: (!root.show-original || root.text == "") && (!root.show-translation || root.translation == "");
 
     width: root.box-width;
 
+    VerticalLayout {
+    spacing: 4px;
+
+    // Dải trong suốt cố định phía trên khung chữ: thanh nút hiện ở đây khi rê chuột,
+    // không đè lên chữ và không làm khung đổi kích thước.
+    Rectangle {
+        height: 32px;
+        strip := TouchArea { }
+        Rectangle {
+            x: parent.width - self.width;
+            width: tools.preferred-width + 8px;
+            height: parent.height;
+            border-radius: 9px;
+            background: #000000B3;
+            visible: root.hovering;
+            tools := HorizontalLayout {
+                x: 4px;
+                y: (parent.height - self.preferred-height) / 2;
+                spacing: 4px;
+                b1 := OverlayButton {
+                    text: root.mode == "both" ? "Gốc+Dịch" : root.mode == "original" ? "Gốc" : "Dịch";
+                    label: "Đổi chế độ hiển thị";
+                    clicked => { root.cycle-mode(); }
+                }
+                b2 := OverlayButton {
+                    icon: @image-url("icons/minus.svg");
+                    label: "Chữ nhỏ hơn";
+                    clicked => {
+                        root.font-size = max(9, root.font-size - 2);
+                        root.font-size-changed(root.font-size);
+                    }
+                }
+                b3 := OverlayButton {
+                    icon: @image-url("icons/plus.svg");
+                    label: "Chữ to hơn";
+                    clicked => {
+                        root.font-size = min(56, root.font-size + 2);
+                        root.font-size-changed(root.font-size);
+                    }
+                }
+                b4 := OverlayButton {
+                    icon: @image-url("icons/close.svg");
+                    label: "Tắt phụ đề nổi";
+                    clicked => { root.close-overlay(); }
+                }
+            }
+        }
+    }
+
     box := Rectangle {
-        background: #080A0E.with-alpha(root.empty && !root.hovering ? 0.35 : root.opacity-level);
+        background: root.bg-color.with-alpha(root.empty && !root.hovering ? min(0.35, root.opacity-level) : root.opacity-level);
         border-radius: 10px;
         animate background { duration: 200ms; }
 
@@ -2303,6 +3760,15 @@ export component CaptionOverlay inherits Window {
                     root.drag-by(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
                 }
             }
+        }
+
+        // Chữ mẫu ẩn để đo chiều cao một dòng.
+        probe := Text {
+            visible: false;
+            text: "Ẩgy";
+            font-family: root.font-family;
+            font-size: root.font-size * 1px;
+            font-weight: 500;
         }
 
         VerticalLayout {
@@ -2319,58 +3785,32 @@ export component CaptionOverlay inherits Window {
             }
             // Chỉ hiện 2 dòng cuối, như Live Caption: chữ cũ trôi lên và bị cắt.
             if root.show-original && root.text != "": Rectangle {
-                height: min(orig.preferred-height, root.line-h * 2);
+                height: min(orig.preferred-height, root.line-h * root.max-lines);
                 clip: true;
                 orig := Text {
                     y: parent.height - self.height;
                     width: parent.width;
                     text: root.text;
-                    color: white;
+                    color: root.text-color;
+                    font-family: root.font-family;
                     font-size: root.font-size * 1px;
                     font-weight: 500;
                     wrap: word-wrap;
                 }
             }
             if root.show-translation && root.translation != "": Rectangle {
-                height: min(tr.preferred-height, root.line-h * 2);
+                height: min(tr.preferred-height, root.line-h * root.max-lines);
                 clip: true;
                 tr := Text {
                     y: parent.height - self.height;
                     width: parent.width;
                     text: root.translation;
-                    color: #FFE27A;
+                    color: root.translation-color;
+                    font-family: root.font-family;
                     font-size: root.font-size * 1px;
                     font-weight: 500;
                     wrap: word-wrap;
                 }
-            }
-        }
-
-        // Thanh công cụ nhỏ khi rê chuột vào
-        HorizontalLayout {
-            x: parent.width - self.preferred-width - 8px;
-            y: 6px;
-            spacing: 4px;
-            visible: root.hovering;
-            b1 := OverlayButton {
-                text: root.mode == "both" ? "Gốc+Dịch" : root.mode == "original" ? "Gốc" : "Dịch";
-                label: "Đổi chế độ hiển thị";
-                clicked => { root.cycle-mode(); }
-            }
-            b2 := OverlayButton {
-                icon: @image-url("icons/minus.svg");
-                label: "Chữ nhỏ hơn";
-                clicked => { root.font-size = max(14, root.font-size - 2); }
-            }
-            b3 := OverlayButton {
-                icon: @image-url("icons/plus.svg");
-                label: "Chữ to hơn";
-                clicked => { root.font-size = min(56, root.font-size + 2); }
-            }
-            b4 := OverlayButton {
-                icon: @image-url("icons/close.svg");
-                label: "Tắt phụ đề nổi";
-                clicked => { root.close-overlay(); }
             }
         }
 
@@ -2385,5 +3825,6 @@ export component CaptionOverlay inherits Window {
                 }
             }
         }
+    }
     }
 }

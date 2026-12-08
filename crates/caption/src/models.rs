@@ -44,6 +44,10 @@ pub enum Engine {
     Zipformer,
     /// whisper.cpp: theo từng câu (cắt bằng VAD), chính xác hơn, chạy được GPU qua Vulkan.
     Whisper,
+    /// sherpa-onnx Zipformer không streaming (VD: viet-asr): cắt câu bằng Silero VAD,
+    /// chữ tạm được nhận dạng lại theo đoạn đang nói, chốt khi hết câu.
+    #[serde(rename = "zipformer-offline")]
+    ZipformerOffline,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -124,6 +128,19 @@ pub fn builtin_speech() -> Vec<SpeechEntry> {
             size_mb: 259,
             builtin: true,
         },
+        SpeechEntry {
+            id: "viet-asr".into(),
+            label: "Tiếng Việt · viet-asr (Zipformer, có dấu câu)".into(),
+            engine: Engine::ZipformerOffline,
+            langs: "vi".into(),
+            // github.com/dangvansam/viet-asr — Apache-2.0 (mã nguồn và model).
+            source: hf(
+                "dangvansam/viet-asr",
+                &["int8/encoder.int8.onnx", "int8/decoder.int8.onnx", "int8/joiner.int8.onnx", "int8/tokens.txt"],
+            ),
+            size_mb: 82,
+            builtin: true,
+        },
         whisper("whisper-base", "Whisper base (đa ngôn ngữ, nhẹ)", "ggml-base.bin", 142),
         whisper("whisper-small", "Whisper small (đa ngôn ngữ, chính xác hơn)", "ggml-small.bin", 466),
         whisper(
@@ -152,6 +169,13 @@ pub const VAD_URL: &str = "https://huggingface.co/ggml-org/whisper-vad/resolve/m
 
 pub fn vad_path() -> PathBuf {
     models_dir().join("ggml-silero-v6.2.0.bin")
+}
+
+/// Silero VAD dạng ONNX cho sherpa-onnx (cắt câu cho Zipformer không streaming).
+pub const SILERO_ONNX_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
+
+pub fn silero_onnx_path() -> PathBuf {
+    models_dir().join("silero_vad.onnx")
 }
 
 pub fn builtin_translation() -> Vec<TranslationEntry> {
@@ -233,7 +257,7 @@ impl SpeechEntry {
 
     pub fn is_installed(&self) -> bool {
         match self.engine {
-            Engine::Zipformer => is_speech_dir(&self.path()),
+            Engine::Zipformer | Engine::ZipformerOffline => is_speech_dir(&self.path()),
             Engine::Whisper => self.whisper_file().is_some(),
         }
     }
