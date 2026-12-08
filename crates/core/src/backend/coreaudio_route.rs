@@ -118,8 +118,8 @@ fn dict(entries: &[(CFRetained<CFString>, &CFType)]) -> CFRetained<Dict> {
 }
 
 impl Aggregate {
-    /// `outputs`: UID các thiết bị phát, thiết bị đầu làm đồng hồ chính.
-    /// `drift_outputs`: bật bù lệch đồng hồ cho các thiết bị phát còn lại.
+    /// `outputs`: UID các thiết bị phát, thiết bị đầu làm đồng hồ chính; các thiết bị còn lại
+    /// và tap bật bù lệch đồng hồ (drift compensation).
     pub fn new(name: &str, tap_uid: &str, outputs: &[String]) -> Result<Aggregate> {
         let main = outputs.first().ok_or_else(|| Error::Failed("aggregate không có thiết bị".into()))?;
         let uid = format!("{OWN_UID_PREFIX}{}", tap_uid);
@@ -258,7 +258,10 @@ impl<S: IoHandler> IoProc<S> {
         sys::check(st, || format!("tạo IOProc trên #{device}"))?;
         let mut io = IoProc { device, id, started: false, state };
         if let Some(on) = input_on {
-            io.set_input_usage(on)?;
+            // Không tắt được luồng vào thì vẫn chạy (chỉ là micro của thiết bị con có thể bị mở).
+            if let Err(e) = io.set_input_usage(on) {
+                eprintln!("coreaudio: tắt luồng vào không cần trên #{device}: {e}");
+            }
         }
         let st = unsafe { AudioDeviceStart(device, io.id) };
         sys::check(st, || format!("chạy IOProc trên #{device}"))?;
