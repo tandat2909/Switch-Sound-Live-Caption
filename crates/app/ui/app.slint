@@ -156,6 +156,14 @@ export global Theme {
 // Mỗi cửa sổ có một lớp tooltip trên cùng (TipLayer); nút báo vị trí qua TipState
 // để tooltip không bị các phần tử khác hay khung cuộn che / cắt.
 
+// Khả năng của nền tảng (Rust đặt theo AudioBackend::capabilities()): ẩn tính năng không có.
+export global PlatformCaps {
+    in property <bool> multi-device: true;
+    in property <bool> stream-capture: true;
+    in property <bool> set-default: true;
+    in property <bool> stream-volume: true;
+}
+
 export global TipState {
     in-out property <string> text;
     in-out property <length> x;
@@ -1491,7 +1499,7 @@ component AppRow inherits Rectangle {
             }
         }
 
-        IconButton {
+        if PlatformCaps.multi-device: IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/combine.svg");
             label: @tr("Phát ra nhiều thiết bị");
@@ -1501,7 +1509,7 @@ component AppRow inherits Rectangle {
             clicked => { root.multi = !root.multi; }
         }
 
-        VolumeSlider {
+        if PlatformCaps.stream-volume: VolumeSlider {
             y: (parent.height - self.height) / 2;
             width: 92px;
             value: root.app.volume;
@@ -1510,7 +1518,7 @@ component AppRow inherits Rectangle {
             changed(v) => { root.volume(v); }
         }
 
-        Text {
+        if PlatformCaps.stream-volume: Text {
             width: 40px;
             text: @tr("{}%", root.app.volume);
             color: #C4CAD6;
@@ -1519,7 +1527,7 @@ component AppRow inherits Rectangle {
             vertical-alignment: center;
         }
 
-        IconButton {
+        if PlatformCaps.stream-capture: IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/captions.svg");
             label: @tr("Phụ đề trực tiếp cho {}", root.app.name);
@@ -2174,7 +2182,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                            if !d.is-default: Rectangle {
+                            if !d.is-default && PlatformCaps.set-default: Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 height: 36px;
                                 border-radius: 10px;
@@ -3708,7 +3716,7 @@ export component TrayPopup inherits Window {
                                             }
                                         }
                                     }
-                                    Rectangle {
+                                    if PlatformCaps.stream-capture: Rectangle {
                                         y: (parent.height - self.height) / 2;
                                         width: 32px;
                                         height: 32px;

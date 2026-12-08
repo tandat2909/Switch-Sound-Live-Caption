@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use slint::{Color, Model, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use switch_sound_core::{app_key, routing, Config, Device, DeviceKind, PortKind, Stream};
 
 use crate::captions;
@@ -19,6 +19,16 @@ pub struct Snapshot {
 thread_local! {
     /// Nhóm đang mở rộng (theo khoá ứng dụng).
     static EXPANDED: RefCell<HashSet<String>> = Default::default();
+}
+
+/// Khả năng của backend âm thanh -> global PlatformCaps (cửa sổ chính và popup khay).
+pub fn apply_caps(ui: &AppWindow, caps: switch_sound_core::Caps) {
+    let g = ui.global::<crate::PlatformCaps>();
+    g.set_multi_device(caps.multi_device);
+    g.set_stream_capture(caps.per_stream_capture);
+    g.set_set_default(caps.set_default);
+    g.set_stream_volume(caps.stream_volume);
+    crate::tray_popup::apply_caps(caps);
 }
 
 /// Tạo các model rỗng ban đầu cho cửa sổ chính.
