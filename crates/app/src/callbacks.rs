@@ -1,0 +1,79 @@
+//! Nối các callback của cửa sổ chính: phần lớn chỉ gửi lệnh sang worker.
+
+use std::sync::mpsc::Sender;
+
+use slint::ComponentHandle;
+
+use crate::captions;
+use crate::commands::{Cmd, SharedConfig};
+use crate::view_model;
+use crate::AppWindow;
+
+pub fn wire(ui: &AppWindow, tx: Sender<Cmd>, config: SharedConfig) {
+    // Luồng
+    let t = tx.clone();
+    ui.on_select_device(move |stream, device, multi| {
+        let _ = t.send(Cmd::Select { stream: stream as u32, device: device.into(), multi });
+    });
+    let t = tx.clone();
+    ui.on_set_stream_volume(move |stream, v| {
+        let _ = t.send(Cmd::StreamVolume { stream: stream as u32, percent: v.max(0) as u32 });
+    });
+    let t = tx.clone();
+    ui.on_toggle_stream_mute(move |stream| {
+        let _ = t.send(Cmd::StreamMute { stream: stream as u32 });
+    });
+    let t = tx.clone();
+    ui.on_toggle_pin(move |app, stream| {
+        let _ = t.send(Cmd::TogglePin { app: app.into(), stream: stream as u32 });
+    });
+
+    // Nhóm luồng của một ứng dụng
+    let t = tx.clone();
+    ui.on_select_group(move |app, device, multi| {
+        let _ = t.send(Cmd::SelectGroup { app: app.into(), device: device.into(), multi });
+    });
+    let t = tx.clone();
+    ui.on_set_group_volume(move |app, v| {
+        let _ = t.send(Cmd::GroupVolume { app: app.into(), percent: v.max(0) as u32 });
+    });
+    let t = tx.clone();
+    ui.on_toggle_group_mute(move |app| {
+        let _ = t.send(Cmd::GroupMute { app: app.into() });
+    });
+    let w = ui.as_weak();
+    ui.on_toggle_group(move |key| {
+        if let Some(ui) = w.upgrade() {
+            view_model::toggle_group(&ui, &key);
+        }
+    });
+
+    // Thiết bị và quy tắc
+    let t = tx.clone();
+    ui.on_toggle_fallback(move || {
+        let _ = t.send(Cmd::ToggleFallback);
+    });
+    let t = tx.clone();
+    ui.on_set_default(move |device| {
+        let _ = t.send(Cmd::SetDefault { device: device.into() });
+    });
+    let t = tx.clone();
+    ui.on_set_device_volume(move |device, v| {
+        let _ = t.send(Cmd::DeviceVolume { device: device.into(), percent: v.max(0) as u32 });
+    });
+    let t = tx.clone();
+    ui.on_toggle_device_mute(move |device| {
+        let _ = t.send(Cmd::DeviceMute { device: device.into() });
+    });
+    ui.on_remove_rule(move |app| {
+        let _ = tx.send(Cmd::RemoveRule { app: app.into() });
+    });
+
+    // Phụ đề
+    let w = ui.as_weak();
+    ui.on_open_caption(move |stream| {
+        if let Some(ui) = w.upgrade() {
+            captions::open_for(&ui.get_apps(), stream, &config);
+        }
+    });
+}

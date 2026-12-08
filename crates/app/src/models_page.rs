@@ -8,7 +8,8 @@ use switch_sound_caption::asr::{self, Compute};
 use switch_sound_caption::models::{self as catalog, Engine, SpeechEntry, Source, TranslateKind, TranslationEntry};
 use switch_sound_caption::{download, gpu};
 
-use crate::{AppWindow, ModelRow, SharedConfig};
+use crate::commands::SharedConfig;
+use crate::{AppWindow, ModelRow};
 
 /// Tiến độ tải: id -> (phần trăm, lỗi)
 #[derive(Default, Clone)]

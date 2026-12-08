@@ -11,7 +11,9 @@ use switch_sound_caption::session::{Session, SessionEvent, Status};
 use switch_sound_caption::transcript::{clock, default_save_dir};
 use switch_sound_core::Config;
 
-use crate::{CaptionLine, CaptionOverlay, CaptionWindow};
+use crate::commands::SharedConfig;
+use crate::window_kind::{create_as, WinKind};
+use crate::{AppData, AppWindow, CaptionLine, CaptionOverlay, CaptionWindow};
 
 struct Entry {
     window: CaptionWindow,
@@ -38,8 +40,6 @@ thread_local! {
     static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
 }
 
-pub type SharedConfig = Arc<Mutex<Config>>;
-
 fn translate_options() -> Vec<SharedString> {
     std::iter::once("Không dịch".into())
         .chain(TRANSLATE_TARGETS.iter().map(|(_, n)| SharedString::from(*n)))
@@ -54,6 +54,38 @@ fn translate_index(code: Option<&str>) -> i32 {
     code.and_then(|c| TRANSLATE_TARGETS.iter().position(|(k, _)| *k == c))
         .map(|i| i as i32 + 1)
         .unwrap_or(0)
+}
+
+/// Mở cửa sổ phụ đề cho luồng, lấy tên / màu từ hàng ứng dụng tương ứng.
+pub fn open_for(apps: &ModelRc<AppData>, stream: i32, config: &SharedConfig) {
+    if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
+        eprintln!("open_caption_for({stream}), {} hàng", apps.row_count());
+    }
+    if let Some(a) = apps.iter().find(|a| a.stream == stream) {
+        open(stream as u32, &a.name, &a.initial, a.tint, config);
+    }
+}
+
+/// Kiểm thử: SWITCH_SOUND_AUTO_CAPTION="Tên app 1,Tên app 2" tự mở phụ đề cho các luồng trùng tên
+/// (đi đúng đường của nút CC). Mỗi luồng chỉ mở một lần.
+pub fn auto_open(ui: &AppWindow) {
+    thread_local! {
+        static DONE: RefCell<std::collections::HashSet<i32>> = Default::default();
+        static CFG: RefCell<Option<SharedConfig>> = const { RefCell::new(None) };
+    }
+    let Ok(names) = std::env::var("SWITCH_SOUND_AUTO_CAPTION") else { return };
+    let names: Vec<String> = names.split(',').map(|n| n.trim().to_lowercase()).collect();
+    let cfg = CFG.with(|c| c.borrow_mut().get_or_insert_with(|| Arc::new(Mutex::new(Config::load()))).clone());
+    let apps = ui.get_apps();
+    for a in apps.iter() {
+        let hit = names.iter().any(|n| a.name.to_lowercase().starts_with(n.as_str()));
+        if hit && DONE.with(|d| d.borrow_mut().insert(a.stream)) {
+            open_for(&apps, a.stream, &cfg);
+            if std::env::var_os("SWITCH_SOUND_AUTO_OVERLAY").is_some() {
+                toggle_overlay(a.stream as u32);
+            }
+        }
+    }
 }
 
 /// Mở (hoặc đưa lên trước) cửa sổ phụ đề của luồng `stream`.
@@ -230,7 +262,7 @@ pub fn toggle_overlay(stream: u32) {
     if had.is_some() {
         return;
     }
-    let Ok(ov) = crate::create_as(crate::WinKind::Overlay, CaptionOverlay::new) else { return };
+    let Ok(ov) = create_as(WinKind::Overlay, CaptionOverlay::new) else { return };
 
     // Lấy thông tin từ cửa sổ phụ đề: tên nguồn, đang dịch không, màn hình đang dùng.
     let monitor = OPEN.with(|o| {
