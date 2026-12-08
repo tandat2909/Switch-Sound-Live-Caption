@@ -263,6 +263,30 @@ impl Worker {
     }
 
     fn request_translation(&self, index: usize, text: String, src: String, tgt: String) {
+        // Đã chọn dịch bằng AI API: gửi câu kèm vài câu trước làm ngữ cảnh.
+        if let Some(route) = crate::ai_bridge::get().translate {
+            let context: Vec<String> = {
+                let t = self.transcript.lock().unwrap();
+                let from = index.saturating_sub(4);
+                t.lines[from..index.min(t.lines.len())].iter().map(|l| l.text.clone()).collect()
+            };
+            let sink = self.sink.clone();
+            let transcript = self.transcript.clone();
+            std::thread::spawn(move || {
+                let r = switch_sound_ai::translate::translate(&route.endpoint, &text, Some(&src), &tgt, &context, None);
+                let (text, failed) = match r {
+                    Ok(t) => {
+                        if let Some(l) = transcript.lock().unwrap().lines.get_mut(index) {
+                            l.translation = Some(t.clone());
+                        }
+                        (t, false)
+                    }
+                    Err(e) => (e.to_string(), true),
+                };
+                sink(SessionEvent::Translation { index, text, failed });
+            });
+            return;
+        }
         let Some(m) = pick_translation(&src, &tgt, true).or_else(|| pick_translation(&src, &tgt, false)) else {
             self.emit(SessionEvent::Translation {
                 index,

@@ -52,6 +52,21 @@ msgstr "Remove {} from the list"
 msgid "Gỡ khỏi danh sách"
 msgstr "Remove from list"
 
+msgid "Trên máy"
+msgstr "On this computer"
+
+msgid "Đã kết nối"
+msgstr "Connected"
+
+msgid "Cấu hình"
+msgstr "Configure"
+
+msgid "Kết nối"
+msgstr "Connect"
+
+msgid "Cấu hình kết nối {}"
+msgstr "Configure the {} connection"
+
 msgid "Thu gọn {} luồng của {}"
 msgstr "Collapse {} streams of {}"
 
@@ -216,6 +231,9 @@ msgstr "Caption translation"
 
 msgid "Kiểu phụ đề"
 msgstr "Caption style"
+
+msgid "AI API"
+msgstr "AI API"
 
 msgid "Ngôn ngữ"
 msgstr "Language"
@@ -388,6 +406,45 @@ msgstr "Reset to default"
 msgid "Trả kiểu phụ đề về mặc định"
 msgstr "Reset the caption style to default"
 
+msgid "Nhà cung cấp AI"
+msgstr "AI providers"
+
+msgid "Dùng AI để dịch phụ đề, nhận dạng giọng nói qua API và tóm tắt. Khi dùng, nội dung phụ đề được gửi tới nhà cung cấp bạn chọn."
+msgstr "Use AI to translate captions, recognize speech via an API and summarize. When used, the caption text is sent to the provider you choose."
+
+msgid "Tìm AI trên máy"
+msgstr "Find local AI"
+
+msgid "Tìm Ollama, LM Studio, llama.cpp đang chạy trên máy"
+msgstr "Look for Ollama, LM Studio, llama.cpp running on this computer"
+
+msgid "Dùng AI cho"
+msgstr "Use AI for"
+
+msgid "Chỉ những nhà cung cấp đã kết nối và hỗ trợ tính năng đó mới hiện trong danh sách."
+msgstr "Only connected providers that support the feature are listed."
+
+msgid "\"Trên máy\" dùng Opus-MT / M2M100, không gửi dữ liệu ra ngoài."
+msgstr "\"On this computer\" uses Opus-MT / M2M100 and sends nothing out."
+
+msgid "Dịch phụ đề bằng"
+msgstr "Translate captions with"
+
+msgid "Thêm mục \"AI API\" vào danh sách model trong cửa sổ phụ đề."
+msgstr "Adds an \"AI API\" entry to the model list of the caption window."
+
+msgid "Nhận dạng giọng nói bằng"
+msgstr "Recognize speech with"
+
+msgid "Tóm tắt phụ đề"
+msgstr "Caption summary"
+
+msgid "Nút \"Tóm tắt\" trong cửa sổ phụ đề: checklist, việc cần làm, đề xuất."
+msgstr "The \"Summarize\" button in the caption window: checklists, action items, suggestions."
+
+msgid "Tóm tắt phụ đề bằng"
+msgstr "Summarize captions with"
+
 msgid "Chưa có quy tắc nào.\nBấm biểu tượng ghim ở một ứng dụng để nó luôn phát ra thiết bị đã chọn."
 msgstr "No rules yet.\nClick the pin icon on an app to always play it on the chosen devices."
 
@@ -397,6 +454,90 @@ msgstr "→  {}"
 msgid "Xoá quy tắc {}"
 msgstr "Delete rule {}"
 
+msgid "Kết nối {}"
+msgstr "Connect {}"
+
+msgid "Chạy trên máy, không cần API key và không gửi dữ liệu ra ngoài."
+msgstr "Runs on this computer, needs no API key and sends nothing out."
+
+msgid "API key được lưu trong keychain của hệ điều hành, không ghi vào file cấu hình."
+msgstr "The API key is stored in the system keychain, not in the config file."
+
+msgid "Đóng"
+msgstr "Close"
+
+msgid "Đăng nhập bằng {}"
+msgstr "Sign in with {}"
+
+msgid "Mở trình duyệt để cấp quyền, app tự nhận API key"
+msgstr "Opens the browser to authorize; the app receives the API key automatically"
+
+msgid "Địa chỉ (Base URL)"
+msgstr "Address (Base URL)"
+
+msgid "API key"
+msgstr "API key"
+
+msgid "API key (không bắt buộc)"
+msgstr "API key (optional)"
+
+msgid "Đã lưu — để trống nếu không đổi"
+msgstr "Saved — leave empty to keep it"
+
+msgid "Dán API key vào đây"
+msgstr "Paste your API key here"
+
+msgid "Lấy API key"
+msgstr "Get API key"
+
+msgid "Mở trang tạo API key của nhà cung cấp"
+msgstr "Open the provider's API key page"
+
+msgid "API version"
+msgstr "API version"
+
+msgid "Tên deployment"
+msgstr "Deployment name"
+
+msgid "Model dùng để dịch / tóm tắt"
+msgstr "Model for translation / summaries"
+
+msgid "Model"
+msgstr "Model"
+
+msgid "Bấm \"Kiểm tra\" để tải danh sách model"
+msgstr "Click \"Test\" to load the model list"
+
+msgid "Chọn model"
+msgstr "Choose model"
+
+msgid "Chọn model…"
+msgstr "Choose model…"
+
+msgid "Model nhận dạng giọng nói"
+msgstr "Speech recognition model"
+
+msgid "Lưu"
+msgstr "Save"
+
+msgid "Lưu cấu hình và API key"
+msgstr "Save the settings and API key"
+
+msgid "Đang kiểm tra…"
+msgstr "Testing…"
+
+msgid "Kiểm tra"
+msgstr "Test"
+
+msgid "Thử kết nối và tải danh sách model"
+msgstr "Try the connection and load the model list"
+
+msgid "Gỡ kết nối"
+msgstr "Disconnect"
+
+msgid "Xoá API key và cấu hình của nhà cung cấp này"
+msgstr "Delete this provider's API key and settings"
+
 msgid "Thêm model dịch"
 msgstr "Add a translation model"
 
@@ -405,9 +546,6 @@ msgstr "Add a recognition model"
 
 msgid "URL, Hugging Face, hoặc thư mục / file có sẵn trên máy."
 msgstr "A URL, Hugging Face, or a folder / file on this computer."
-
-msgid "Đóng"
-msgstr "Close"
 
 msgid "Nhận dạng · Zipformer"
 msgstr "Recognition · Zipformer"
@@ -559,11 +697,89 @@ msgstr "Copy"
 msgid "Lưu .txt + .srt"
 msgstr "Save .txt + .srt"
 
+msgid "Tóm tắt"
+msgstr "Summarize"
+
+msgid "Tóm tắt bằng AI: checklist, việc cần làm, đề xuất"
+msgstr "Summarize with AI: checklists, action items, suggestions"
+
 msgid "Xoá phụ đề"
 msgstr "Clear captions"
 
 msgid "Mở thư mục đã lưu"
 msgstr "Open saved folder"
+
+msgid "Tóm tắt — {}"
+msgstr "Summary — {}"
+
+msgid "Yêu cầu riêng"
+msgstr "Custom request"
+
+msgid "Yêu cầu riêng (không bắt buộc), VD: liệt kê các deadline"
+msgstr "Custom request (optional), e.g. list the deadlines"
+
+msgid "Đang tóm tắt…"
+msgstr "Summarizing…"
+
+msgid "Gửi phụ đề tới AI để tóm tắt"
+msgstr "Send the captions to the AI to summarize"
+
+msgid "Tự nhận diện"
+msgstr "Auto"
+
+msgid "AI tự nhận ra loại nội dung và cách tóm tắt phù hợp"
+msgstr "The AI detects the kind of content and summarizes it accordingly"
+
+msgid "Việc cần làm"
+msgstr "Action items"
+
+msgid "Liệt kê các việc cần làm: ai làm, làm gì, hạn chót"
+msgstr "List the action items: who, what, deadline"
+
+msgid "Các bước"
+msgstr "Steps"
+
+msgid "Liệt kê các bước làm theo dạng checklist"
+msgstr "List the steps to follow as a checklist"
+
+msgid "Ý chính"
+msgstr "Key points"
+
+msgid "Tóm tắt các ý chính ngắn gọn"
+msgstr "Summarize the key points briefly"
+
+msgid "Email"
+msgstr "Email"
+
+msgid "Viết một email ngắn tóm tắt nội dung để gửi đồng nghiệp"
+msgstr "Write a short email summarizing the content for a colleague"
+
+msgid "Bấm \"Tóm tắt\" để AI đọc phụ đề và tạo checklist, việc cần làm hoặc đề xuất phù hợp với nội dung."
+msgstr "Click \"Summarize\" to have the AI read the captions and create checklists, action items or suggestions that fit the content."
+
+msgid "CHECKLIST · VIỆC CẦN LÀM"
+msgstr "CHECKLIST · ACTION ITEMS"
+
+msgid "QUYẾT ĐỊNH"
+msgstr "DECISIONS"
+
+msgid "CÂU HỎI CÒN MỞ"
+msgstr "OPEN QUESTIONS"
+
+msgid "ĐỀ XUẤT"
+msgstr "SUGGESTIONS"
+
+msgid "Bấm để AI làm theo đề xuất này"
+msgstr "Click to have the AI follow this suggestion"
+
+msgid "Sao chép Markdown"
+msgstr "Copy Markdown"
+
+msgid "Lưu .md"
+msgstr "Save .md"
+
+msgid "Lưu vào thư mục phụ đề"
+msgstr "Save to the captions folder"
 
 msgid "Gốc+Dịch"
 msgstr "Both"

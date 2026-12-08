@@ -70,6 +70,25 @@ export struct ModelRow {
     error: string,
 }
 
+export struct AiRow {
+    id: string,
+    name: string,
+    logo: image,
+    has-logo: bool,
+    initial: string,
+    connected: bool,
+    local: bool,
+    caps: string,        // "Chat · Stream · STT"
+    model: string,
+    status: string,
+}
+
+export struct SummaryItem {
+    text: string,
+    meta: string,        // "An · thứ 6 · [00:12:05]"
+    done: bool,
+}
+
 export struct GpuRow {
     name: string,
     ok: bool,
@@ -579,6 +598,7 @@ component TextButton inherits Rectangle {
 component Field inherits Rectangle {
     in property <string> placeholder;
     in property <string> label;
+    in property <bool> password;
     in-out property <string> text;
     height: 38px;
     border-radius: 10px;
@@ -604,6 +624,7 @@ component Field inherits Rectangle {
         font-size: 13px;
         vertical-alignment: center;
         single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
         accessible-label: root.label;
     }
 }
@@ -694,6 +715,8 @@ component SettingsCard inherits Rectangle {
     in property <string> subtitle;
     in property <color> tint: Theme.accent;
     in property <string> action-label;
+    in property <image> action-icon: @image-url("icons/plus.svg");
+    in property <string> action-tooltip: @tr("Thêm model của riêng bạn");
     callback action();
 
     background: Theme.surface;
@@ -737,9 +760,9 @@ component SettingsCard inherits Rectangle {
             }
             if root.action-label != "": TextButton {
                 y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/plus.svg");
+                icon: root.action-icon;
                 label: root.action-label;
-                tooltip: @tr("Thêm model của riêng bạn");
+                tooltip: root.action-tooltip;
                 clicked => { root.action(); }
             }
         }
@@ -1034,6 +1057,212 @@ component Swatch inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: root.selected;
     accessible-action-default => { root.picked(); }
+}
+
+// Ô chọn thả xuống (danh sách chuỗi).
+component SelectBox inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current: -1;
+    in property <string> label;
+    in property <string> empty-text;
+    callback picked(int);
+    // Danh sách mở ra có thể nằm dưới con trỏ: bỏ qua cú nhả chuột của lần bấm mở.
+    property <bool> armed;
+    width: 280px;
+    height: 36px;
+    border-radius: 10px;
+    background: sbta.has-hover ? Theme.surface2 : Theme.well;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text {
+            text: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : root.empty-text;
+            color: root.current >= 0 ? Theme.text : Theme.dim;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/chevron-down.svg");
+            tint: Theme.muted;
+            size: 14px;
+        }
+    }
+    sbta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.armed = false;
+            sbtimer.running = true;
+            sbpop.show();
+        }
+    }
+    sbtimer := Timer {
+        interval: 300ms;
+        running: false;
+        triggered => {
+            root.armed = true;
+            self.running = false;
+        }
+    }
+    sbpop := PopupWindow {
+        x: 0;
+        y: parent.height + 4px;
+        width: root.width;
+        height: min(root.options.length * 34px + 12px, 320px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border2;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000099;
+            ListView {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
+                for o[i] in root.options: Rectangle {
+                    height: 34px;
+                    border-radius: 8px;
+                    background: i == root.current ? Theme.accent.with-alpha(0.18) : (ota3.has-hover ? Theme.surface2 : transparent);
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: o;
+                        color: i == root.current ? Theme.text : Theme.muted;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    ota3 := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (root.armed) {
+                                root.picked(i);
+                                sbpop.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-action-default => { sbpop.show(); }
+}
+
+// Ô logo nhà cung cấp AI (nền trắng để logo đơn sắc dễ nhìn).
+component ProviderLogo inherits Rectangle {
+    in property <image> logo;
+    in property <bool> has-logo;
+    in property <string> initial;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: #F4F6FA;
+    if root.has-logo: Image {
+        width: 20px;
+        height: 20px;
+        source: root.logo;
+        colorize: #11151C;
+        image-fit: contain;
+    }
+    if !root.has-logo: Text {
+        text: root.initial;
+        color: #11151C;
+        font-size: 15px;
+        font-weight: 700;
+    }
+}
+
+// Một nhà cung cấp AI trong danh sách.
+component AiProviderItem inherits Rectangle {
+    in property <AiRow> p;
+    in property <bool> last;
+    callback configure();
+    min-height: 66px;
+    background: aihover.has-hover ? Theme.surface2.with-alpha(0.55) : transparent;
+    animate background { duration: 140ms; }
+    aihover := TouchArea { }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 14px;
+        ProviderLogo {
+            y: (parent.height - self.height) / 2;
+            logo: root.p.logo;
+            has-logo: root.p.has-logo;
+            initial: root.p.initial;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 7px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.p.name;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.p.local: Badge {
+                    y: (parent.height - self.height) / 2;
+                    label: @tr("Trên máy");
+                    fg: Theme.ok;
+                    bg: Theme.ok.with-alpha(0.13);
+                }
+                if root.p.connected: Badge {
+                    y: (parent.height - self.height) / 2;
+                    label: @tr("Đã kết nối");
+                    fg: Theme.brand-cyan;
+                    bg: Theme.accent.with-alpha(0.14);
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            HorizontalLayout {
+                height: 20px;
+                spacing: 6px;
+                Badge { label: root.p.caps; }
+                if root.p.model != "": Badge { label: root.p.model; }
+                Text {
+                    text: root.p.status;
+                    color: Theme.dim;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+        TextButton {
+            y: (parent.height - self.height) / 2;
+            icon: root.p.connected ? @image-url("icons/sliders.svg") : @image-url("icons/plus.svg");
+            label: root.p.connected ? @tr("Cấu hình") : @tr("Kết nối");
+            tooltip: @tr("Cấu hình kết nối {}", root.p.name);
+            clicked => { root.configure(); }
+        }
+    }
+    if !root.last: Rectangle {
+        x: 16px;
+        y: parent.height - 1px;
+        width: parent.width - 32px;
+        height: 1px;
+        background: Theme.border;
+    }
 }
 
 // Tab trong trang Cài đặt (rộng cố định để thanh chọn trượt mượt).
@@ -1485,6 +1714,39 @@ export component AppWindow inherits Window {
     in property <[AppGroup]> groups;
     // Trang Cài đặt
     in-out property <int> settings-tab: 0;
+    // AI API
+    in property <[AiRow]> ai-providers;
+    in property <string> ai-connected-count;
+    in property <string> ai-detect-message;
+    in property <[string]> ai-translate-options;
+    in property <int> ai-translate-index;
+    in property <[string]> ai-stt-options;
+    in property <int> ai-stt-index;
+    in property <[string]> ai-summary-options;
+    in property <int> ai-summary-index;
+    // Hộp thoại kết nối
+    in-out property <bool> ai-open;
+    in property <string> ai-name;
+    in property <image> ai-logo;
+    in property <bool> ai-has-logo;
+    in property <string> ai-initial;
+    in property <bool> ai-local;
+    in property <bool> ai-needs-key;
+    in property <bool> ai-has-key;
+    in property <bool> ai-key-page;
+    in property <bool> ai-oauth;
+    in property <bool> ai-stt;
+    in property <bool> ai-azure;
+    in property <bool> ai-is-connected;
+    in property <bool> ai-busy;
+    in-out property <string> ai-base;
+    in-out property <string> ai-key;
+    in-out property <string> ai-model;
+    in-out property <string> ai-stt-model;
+    in-out property <string> ai-version;
+    in property <[string]> ai-models;
+    in property <string> ai-message;
+    in property <bool> ai-error;
     // Ngôn ngữ giao diện: "vi" | "en" | "system"
     in property <string> language: "vi";
     in property <[ModelRow]> speech-models;
@@ -1559,6 +1821,14 @@ export component AppWindow inherits Window {
     callback set-cap-font(string);
     callback cap-font-search(string);
     callback set-language(string);
+    callback ai-detect();
+    callback ai-configure(string);
+    callback ai-set-use(string, int);   // "translate" | "stt" | "summary", chỉ số trong danh sách
+    callback ai-get-key();
+    callback ai-oauth-login();
+    callback ai-test();
+    callback ai-save();
+    callback ai-disconnect();
     callback set-cap-text(color);
     callback set-cap-tr(color);
     callback set-cap-bg(color);
@@ -1978,7 +2248,7 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     alignment: start;
                     Rectangle {
-                        width: 4 * 150px + 8px;
+                        width: 5 * 150px + 8px;
                         height: 44px;
                         border-radius: 12px;
                         background: Theme.surface;
@@ -2018,6 +2288,12 @@ export component AppWindow inherits Window {
                                 label: @tr("Kiểu phụ đề");
                                 active: root.settings-tab == 3;
                                 clicked => { root.settings-tab = 3; }
+                            }
+                            SettingsTab {
+                                label: @tr("AI API");
+                                count: root.ai-connected-count;
+                                active: root.settings-tab == 4;
+                                clicked => { root.settings-tab = 4; }
                             }
                         }
                     }
@@ -2622,6 +2898,86 @@ export component AppWindow inherits Window {
                             }
                         }
 
+                        // ----- AI API -----
+                        if root.settings-tab == 4: SettingsCard {
+                            icon: @image-url("icons/brain.svg");
+                            title: @tr("Nhà cung cấp AI");
+                            subtitle: @tr("Dùng AI để dịch phụ đề, nhận dạng giọng nói qua API và tóm tắt. Khi dùng, nội dung phụ đề được gửi tới nhà cung cấp bạn chọn.");
+                            tint: Theme.brand-purple;
+                            action-label: @tr("Tìm AI trên máy");
+                            action-icon: @image-url("icons/monitor.svg");
+                            action-tooltip: @tr("Tìm Ollama, LM Studio, llama.cpp đang chạy trên máy");
+                            action => { root.ai-detect(); }
+                            if root.ai-detect-message != "": Text {
+                                text: root.ai-detect-message;
+                                color: Theme.muted;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            Rectangle {
+                                border-radius: 12px;
+                                background: Theme.well;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                clip: true;
+                                VerticalLayout {
+                                    for p[i] in root.ai-providers: AiProviderItem {
+                                        p: p;
+                                        last: i == root.ai-providers.length - 1;
+                                        configure => { root.ai-configure(p.id); }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.settings-tab == 4: SettingsCard {
+                            icon: @image-url("icons/sliders.svg");
+                            title: @tr("Dùng AI cho");
+                            subtitle: @tr("Chỉ những nhà cung cấp đã kết nối và hỗ trợ tính năng đó mới hiện trong danh sách.");
+                            tint: Theme.accent;
+                            SettingRow {
+                                title: @tr("Dịch phụ đề");
+                                description: @tr("\"Trên máy\" dùng Opus-MT / M2M100, không gửi dữ liệu ra ngoài.");
+                                VerticalLayout {
+                                    alignment: center;
+                                    SelectBox {
+                                        label: @tr("Dịch phụ đề bằng");
+                                        options: root.ai-translate-options;
+                                        current: root.ai-translate-index;
+                                        picked(i) => { root.ai-set-use("translate", i); }
+                                    }
+                                }
+                            }
+                            Divider { }
+                            SettingRow {
+                                title: @tr("Nhận dạng giọng nói");
+                                description: @tr("Thêm mục \"AI API\" vào danh sách model trong cửa sổ phụ đề.");
+                                VerticalLayout {
+                                    alignment: center;
+                                    SelectBox {
+                                        label: @tr("Nhận dạng giọng nói bằng");
+                                        options: root.ai-stt-options;
+                                        current: root.ai-stt-index;
+                                        picked(i) => { root.ai-set-use("stt", i); }
+                                    }
+                                }
+                            }
+                            Divider { }
+                            SettingRow {
+                                title: @tr("Tóm tắt phụ đề");
+                                description: @tr("Nút \"Tóm tắt\" trong cửa sổ phụ đề: checklist, việc cần làm, đề xuất.");
+                                VerticalLayout {
+                                    alignment: center;
+                                    SelectBox {
+                                        label: @tr("Tóm tắt phụ đề bằng");
+                                        options: root.ai-summary-options;
+                                        current: root.ai-summary-index;
+                                        picked(i) => { root.ai-set-use("summary", i); }
+                                    }
+                                }
+                            }
+                        }
+
                         // ----- Dịch -----
                         if root.settings-tab == 2: SettingsCard {
                             icon: @image-url("icons/languages.svg");
@@ -2705,6 +3061,212 @@ export component AppWindow inherits Window {
                             idle-fg: Theme.muted;
                             clicked => { root.remove-rule(r.app); }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // ----- Hộp thoại kết nối AI -----
+    if root.ai-open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #05070ACC;
+        TouchArea {
+            clicked => { root.ai-open = false; }
+        }
+        Rectangle {
+            width: min(680px, root.width - 64px);
+            height: ai-body.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: max(24px, (parent.height - self.height) / 2);
+            background: Theme.surface;
+            border-radius: 18px;
+            border-width: 1px;
+            border-color: Theme.border2;
+            drop-shadow-blur: 40px;
+            drop-shadow-color: #000000A0;
+            TouchArea { }
+            ai-body := VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    ProviderLogo {
+                        y: (parent.height - self.height) / 2;
+                        logo: root.ai-logo;
+                        has-logo: root.ai-has-logo;
+                        initial: root.ai-initial;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: @tr("Kết nối {}", root.ai-name);
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: root.ai-local
+                                ? @tr("Chạy trên máy, không cần API key và không gửi dữ liệu ra ngoài.")
+                                : @tr("API key được lưu trong keychain của hệ điều hành, không ghi vào file cấu hình.");
+                            color: Theme.dim;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/close.svg");
+                        label: @tr("Đóng");
+                        idle-fg: Theme.muted;
+                        clicked => { root.ai-open = false; }
+                    }
+                }
+
+                if root.ai-oauth: HorizontalLayout {
+                    alignment: start;
+                    PrimaryButton {
+                        icon: @image-url("icons/arrow-right.svg");
+                        label: @tr("Đăng nhập bằng {}", root.ai-name);
+                        tooltip: @tr("Mở trình duyệt để cấp quyền, app tự nhận API key");
+                        clicked => { root.ai-oauth-login(); }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: @tr("Địa chỉ (Base URL)");
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    Field {
+                        label: @tr("Địa chỉ (Base URL)");
+                        placeholder: "https://…/v1";
+                        text <=> root.ai-base;
+                    }
+                }
+
+                if !root.ai-local: VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.ai-needs-key ? @tr("API key") : @tr("API key (không bắt buộc)");
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field {
+                            horizontal-stretch: 1;
+                            label: @tr("API key");
+                            password: true;
+                            placeholder: root.ai-has-key ? @tr("Đã lưu — để trống nếu không đổi") : @tr("Dán API key vào đây");
+                            text <=> root.ai-key;
+                        }
+                        if root.ai-key-page: TextButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/arrow-right.svg");
+                            label: @tr("Lấy API key");
+                            tooltip: @tr("Mở trang tạo API key của nhà cung cấp");
+                            clicked => { root.ai-get-key(); }
+                        }
+                    }
+                }
+
+                if root.ai-azure: VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: @tr("API version");
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    Field {
+                        label: @tr("API version");
+                        placeholder: "2024-10-21";
+                        text <=> root.ai-version;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.ai-azure ? @tr("Tên deployment") : @tr("Model dùng để dịch / tóm tắt");
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field {
+                            horizontal-stretch: 1;
+                            label: @tr("Model");
+                            placeholder: @tr("Bấm \"Kiểm tra\" để tải danh sách model");
+                            text <=> root.ai-model;
+                        }
+                        if root.ai-models.length > 0: SelectBox {
+                            y: (parent.height - self.height) / 2;
+                            width: 240px;
+                            label: @tr("Chọn model");
+                            empty-text: @tr("Chọn model…");
+                            options: root.ai-models;
+                            current: -1;
+                            picked(i) => { root.ai-model = root.ai-models[i]; }
+                        }
+                    }
+                }
+
+                if root.ai-stt: VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: @tr("Model nhận dạng giọng nói");
+                        color: Theme.muted;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    Field {
+                        label: @tr("Model nhận dạng giọng nói");
+                        placeholder: "whisper-1 · gpt-4o-transcribe · whisper-large-v3";
+                        text <=> root.ai-stt-model;
+                    }
+                }
+
+                Divider { }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    PrimaryButton {
+                        icon: @image-url("icons/check.svg");
+                        label: @tr("Lưu");
+                        tooltip: @tr("Lưu cấu hình và API key");
+                        clicked => { root.ai-save(); }
+                    }
+                    TextButton {
+                        icon: @image-url("icons/arrow-right.svg");
+                        label: root.ai-busy ? @tr("Đang kiểm tra…") : @tr("Kiểm tra");
+                        tooltip: @tr("Thử kết nối và tải danh sách model");
+                        clicked => { root.ai-test(); }
+                    }
+                    if root.ai-is-connected: TextButton {
+                        icon: @image-url("icons/trash.svg");
+                        label: @tr("Gỡ kết nối");
+                        tooltip: @tr("Xoá API key và cấu hình của nhà cung cấp này");
+                        clicked => { root.ai-disconnect(); }
+                    }
+                    Text {
+                        text: root.ai-message;
+                        color: root.ai-error ? Theme.danger : Theme.ok;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
                     }
                 }
             }
@@ -3272,6 +3834,7 @@ export component CaptionWindow inherits Window {
     in property <int> font-size: 16;
     in property <bool> overlay-on;
 
+    callback summarize();
     callback set-model(int);
     callback set-translate(int);
     callback copy-all();
@@ -3564,6 +4127,12 @@ export component CaptionWindow inherits Window {
                 label: @tr("Lưu .txt + .srt");
                 clicked => { root.save(); }
             }
+            TextButton {
+                icon: @image-url("icons/brain.svg");
+                label: @tr("Tóm tắt");
+                tooltip: @tr("Tóm tắt bằng AI: checklist, việc cần làm, đề xuất");
+                clicked => { root.summarize(); }
+            }
             IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/eraser.svg");
@@ -3668,6 +4237,289 @@ export component CaptionWindow inherits Window {
     }
 
     // Lớp tooltip dùng chung, nằm trên mọi thứ.
+    TipLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+}
+
+// ---------- Cửa sổ tóm tắt phụ đề bằng AI ----------
+
+export component SummaryWindow inherits Window {
+    title: @tr("Tóm tắt — {}", root.source-name);
+    icon: @image-url("icons/logo-256.png");
+    preferred-width: 640px;
+    preferred-height: 760px;
+    min-width: 460px;
+    min-height: 420px;
+    background: Theme.bg;
+    default-font-family: "Be Vietnam Pro";
+
+    in property <string> source-name;
+    in property <string> provider;
+    in-out property <string> request;
+    in property <bool> busy;
+    in property <string> status;
+    in property <bool> error;
+    in property <string> kind-label;
+    in property <string> title-text;
+    in property <string> summary;
+    in property <[SummaryItem]> checklist;
+    in property <[string]> decisions;
+    in property <[string]> questions;
+    in property <[string]> suggestions;
+    in property <string> notice;
+    property <bool> has-result: root.title-text != "" || root.summary != "" || root.checklist.length > 0;
+
+    callback run();
+    callback toggle-item(int);
+    callback copy-md();
+    callback save-md();
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: @tr("Tóm tắt phụ đề");
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            if root.provider != "": Badge {
+                y: (parent.height - self.height) / 2;
+                label: root.provider;
+                fg: Theme.brand-cyan;
+                bg: Theme.accent.with-alpha(0.14);
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Field {
+                horizontal-stretch: 1;
+                label: @tr("Yêu cầu riêng");
+                placeholder: @tr("Yêu cầu riêng (không bắt buộc), VD: liệt kê các deadline");
+                text <=> root.request;
+            }
+            PrimaryButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/brain.svg");
+                label: root.busy ? @tr("Đang tóm tắt…") : @tr("Tóm tắt");
+                tooltip: @tr("Gửi phụ đề tới AI để tóm tắt");
+                clicked => {
+                    if (!root.busy) { root.run(); }
+                }
+            }
+        }
+
+        // Yêu cầu mẫu
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Pill {
+                label: @tr("Tự nhận diện");
+                has-icon: false;
+                tooltip: @tr("AI tự nhận ra loại nội dung và cách tóm tắt phù hợp");
+                clicked => { root.request = ""; root.run(); }
+            }
+            Pill {
+                label: @tr("Việc cần làm");
+                has-icon: false;
+                clicked => { root.request = @tr("Liệt kê các việc cần làm: ai làm, làm gì, hạn chót"); root.run(); }
+            }
+            Pill {
+                label: @tr("Các bước");
+                has-icon: false;
+                clicked => { root.request = @tr("Liệt kê các bước làm theo dạng checklist"); root.run(); }
+            }
+            Pill {
+                label: @tr("Ý chính");
+                has-icon: false;
+                clicked => { root.request = @tr("Tóm tắt các ý chính ngắn gọn"); root.run(); }
+            }
+            Pill {
+                label: @tr("Email");
+                has-icon: false;
+                clicked => { root.request = @tr("Viết một email ngắn tóm tắt nội dung để gửi đồng nghiệp"); root.run(); }
+            }
+        }
+
+        if root.status != "": Text {
+            text: root.status;
+            color: root.error ? Theme.danger : Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 14px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+            if !root.has-result && !root.busy: Text {
+                x: 20px;
+                width: parent.width - 40px;
+                text: @tr("Bấm \"Tóm tắt\" để AI đọc phụ đề và tạo checklist, việc cần làm hoặc đề xuất phù hợp với nội dung.");
+                color: Theme.dim;
+                font-size: 13px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+            Flickable {
+                content-height: res.preferred-height;
+                res := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
+                    padding: 18px;
+                    spacing: 12px;
+
+                    if root.title-text != "": HorizontalLayout {
+                        spacing: 8px;
+                        if root.kind-label != "": Badge {
+                            y: (parent.height - self.height) / 2;
+                            label: root.kind-label;
+                            fg: Theme.brand-pink;
+                            bg: Theme.brand-purple.with-alpha(0.16);
+                        }
+                        Text {
+                            text: root.title-text;
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    if root.summary != "": Text {
+                        text: root.summary;
+                        color: Theme.text;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+
+                    if root.checklist.length > 0: SectionTitle { text: @tr("CHECKLIST · VIỆC CẦN LÀM"); }
+                    for it[i] in root.checklist: HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            y: 2px;
+                            width: 20px;
+                            height: 20px;
+                            border-radius: 6px;
+                            border-width: it.done ? 0 : 1.5px;
+                            border-color: Theme.dim;
+                            background: it.done ? Theme.ok : (cka.has-hover ? Theme.surface2 : transparent);
+                            if it.done: Icon {
+                                source: @image-url("icons/check.svg");
+                                tint: Theme.ink;
+                                size: 13px;
+                            }
+                            cka := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-item(i); }
+                            }
+                            accessible-role: checkbox;
+                            accessible-checkable: true;
+                            accessible-checked: it.done;
+                            accessible-label: it.text;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: it.text;
+                                color: it.done ? Theme.dim : Theme.text;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                            if it.meta != "": Text {
+                                text: it.meta;
+                                color: Theme.dim;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    if root.decisions.length > 0: SectionTitle { text: @tr("QUYẾT ĐỊNH"); }
+                    for d in root.decisions: Text {
+                        text: "• " + d;
+                        color: Theme.text;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    if root.questions.length > 0: SectionTitle { text: @tr("CÂU HỎI CÒN MỞ"); }
+                    for q in root.questions: Text {
+                        text: "• " + q;
+                        color: Theme.text;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    if root.suggestions.length > 0: SectionTitle { text: @tr("ĐỀ XUẤT"); }
+                    for sg in root.suggestions: Rectangle {
+                        height: sgt.preferred-height + 16px;
+                        border-radius: 10px;
+                        background: sga.has-hover ? Theme.accent.with-alpha(0.18) : Theme.well;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        sgt := Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            text: sg;
+                            color: Theme.brand-cyan;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        sga := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.request = sg; root.run(); }
+                        }
+                        TipTrigger {
+                            text: @tr("Bấm để AI làm theo đề xuất này");
+                            hover: sga.has-hover;
+                            pressed: sga.pressed;
+                            at: parent.absolute-position;
+                            w: parent.width;
+                            h: parent.height;
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            TextButton {
+                icon: @image-url("icons/copy.svg");
+                label: @tr("Sao chép Markdown");
+                clicked => { root.copy-md(); }
+            }
+            TextButton {
+                icon: @image-url("icons/save.svg");
+                label: @tr("Lưu .md");
+                tooltip: @tr("Lưu vào thư mục phụ đề");
+                clicked => { root.save-md(); }
+            }
+            Text {
+                text: root.notice;
+                color: Theme.dim;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+    }
+
     TipLayer {
         x: 0;
         y: 0;

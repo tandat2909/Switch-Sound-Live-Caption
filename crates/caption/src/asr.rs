@@ -111,6 +111,7 @@ pub enum Transcriber {
     Zip(ZipEngine),
     Whisper(Box<crate::whisper::WhisperEngine>),
     Offline(Box<crate::offline::OfflineEngine>),
+    Api(Box<crate::api_stt::ApiEngine>),
 }
 
 impl Transcriber {
@@ -126,6 +127,10 @@ impl Transcriber {
                 let gpu = c.provider != "cpu";
                 Ok(Transcriber::Whisper(Box::new(crate::whisper::WhisperEngine::new(&entry, gpu, c.threads)?)))
             }
+            models::Engine::Api => {
+                let route = crate::ai_bridge::get().stt.ok_or_else(|| switch_sound_core::t!("Chưa chọn nhà cung cấp AI để nhận dạng"))?;
+                Ok(Transcriber::Api(Box::new(crate::api_stt::ApiEngine::new(route.endpoint, None)?)))
+            }
         }
     }
 
@@ -134,6 +139,7 @@ impl Transcriber {
             Transcriber::Zip(z) => z.accept(samples),
             Transcriber::Whisper(w) => w.accept(samples),
             Transcriber::Offline(o) => o.accept(samples),
+            Transcriber::Api(a) => a.accept(samples),
         }
     }
 
@@ -142,6 +148,7 @@ impl Transcriber {
             Transcriber::Zip(z) => z.flush(),
             Transcriber::Whisper(w) => w.flush(),
             Transcriber::Offline(o) => o.flush(),
+            Transcriber::Api(a) => a.flush(),
         }
     }
 
@@ -150,6 +157,7 @@ impl Transcriber {
             Transcriber::Zip(z) => z.set_base(t),
             Transcriber::Whisper(w) => w.set_base(t),
             Transcriber::Offline(o) => o.set_base(t),
+            Transcriber::Api(a) => a.set_base(t),
         }
     }
 

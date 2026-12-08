@@ -69,7 +69,7 @@ fn load(id: &str) -> Result<Arc<OfflineRecognizer>, String> {
     Ok(rec)
 }
 
-fn vad() -> Result<VoiceActivityDetector, String> {
+pub(crate) fn vad() -> Result<VoiceActivityDetector, String> {
     let path = models::silero_onnx_path();
     if !path.exists() {
         return Err(t!("thiếu model VAD silero_vad.onnx"));
