@@ -1,0 +1,75 @@
+//! Phát hiện GPU có thể chạy Whisper qua Vulkan (Intel, AMD, NVIDIA) — không cần CUDA.
+
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GpuInfo {
+    pub vendor: &'static str,
+    pub driver: String,
+    /// Có driver Vulkan dùng được cho card này.
+    pub vulkan: bool,
+    pub note: &'static str,
+}
+
+fn icd_exists(prefix: &str) -> bool {
+    ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d"].iter().any(|d| {
+        std::fs::read_dir(d)
+            .map(|r| r.flatten().any(|e| e.file_name().to_string_lossy().starts_with(prefix)))
+            .unwrap_or(false)
+    })
+}
+
+/// Các card đồ hoạ trong /sys/class/drm và khả năng chạy Vulkan.
+pub fn detect() -> Vec<GpuInfo> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir("/sys/class/drm") else { return out };
+    let mut cards: Vec<_> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let n = p.file_name().unwrap().to_string_lossy().into_owned();
+            n.starts_with("card") && n[4..].chars().all(|c| c.is_ascii_digit())
+        })
+        .collect();
+    cards.sort();
+    for c in cards {
+        let dev = c.join("device");
+        let vendor = std::fs::read_to_string(dev.join("vendor")).unwrap_or_default();
+        let driver = std::fs::read_link(dev.join("driver"))
+            .ok()
+            .and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let info = match (vendor.trim(), driver.as_str()) {
+            ("0x8086", "i915" | "xe") => GpuInfo {
+                vendor: "Intel",
+                vulkan: icd_exists("intel"),
+                driver,
+                note: "GPU tích hợp: nhanh hơn CPU một chút với Whisper small",
+            },
+            ("0x1002", "amdgpu") => GpuInfo { vendor: "AMD", vulkan: icd_exists("radeon"), driver, note: "" },
+            ("0x1002", _) => GpuInfo { vendor: "AMD", vulkan: false, driver, note: "driver cũ, không có Vulkan" },
+            ("0x10de", "nvidia") => GpuInfo { vendor: "NVIDIA", vulkan: icd_exists("nvidia"), driver, note: "" },
+            ("0x10de", "nouveau") => GpuInfo {
+                vendor: "NVIDIA",
+                vulkan: false,
+                driver,
+                note: "driver nouveau: cài driver NVIDIA chính hãng để dùng GPU",
+            },
+            ("0x10de", _) => GpuInfo { vendor: "NVIDIA", vulkan: false, driver, note: "chưa có driver" },
+            _ => continue,
+        };
+        out.push(info);
+    }
+    out
+}
+
+/// Máy có thư viện Vulkan (loader) không.
+pub fn vulkan_loader() -> bool {
+    ["/usr/lib/x86_64-linux-gnu/libvulkan.so.1", "/usr/lib/libvulkan.so.1", "/usr/lib64/libvulkan.so.1"]
+        .iter()
+        .any(|p| Path::new(p).exists())
+}
+
+pub fn any_vulkan_gpu() -> bool {
+    vulkan_loader() && detect().iter().any(|g| g.vulkan)
+}

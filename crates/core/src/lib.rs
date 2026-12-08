@@ -1,0 +1,20 @@
+//! Lõi điều khiển định tuyến âm thanh theo từng ứng dụng.
+//!
+//! Dùng giao thức PulseAudio (được PipeWire hỗ trợ qua pipewire-pulse) để
+//! liệt kê thiết bị phát (sink), luồng phát của ứng dụng (sink-input) và
+//! chuyển từng luồng sang thiết bị khác.
+
+pub mod backend;
+pub mod config;
+pub mod engine;
+pub mod error;
+pub mod model;
+pub mod routing;
+pub mod select;
+pub mod watcher;
+
+pub use backend::Backend;
+pub use config::{app_key, Config, Rule};
+pub use error::{Error, Result};
+pub use model::{Device, DeviceKind, Port, PortKind, Stream};
+pub use watcher::{Event, Watcher};

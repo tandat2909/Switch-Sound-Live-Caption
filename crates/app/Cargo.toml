@@ -1,0 +1,50 @@
+[package]
+name = "switch-sound-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Chọn thiết bị phát âm thanh cho từng ứng dụng (Bluetooth, loa, tai nghe, USB)"
+
+[[bin]]
+name = "switch-sound-gui"
+path = "src/main.rs"
+
+[dependencies]
+switch-sound-core.workspace = true
+switch-sound-caption = { path = "../caption" }
+arboard = { version = "3", default-features = false }
+slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "unstable-winit-030"] }
+
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[build-dependencies]
+slint-build = "1"
+
+# ---------- Đóng gói .deb (cargo deb -p switch-sound-app) ----------
+[package.metadata.deb]
+name = "switch-sound"
+maintainer = "Switch Sound Developers <switch-sound@localhost>"
+copyright = "2026, Switch Sound Developers"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Chọn thiết bị phát âm thanh cho từng ứng dụng trên Linux (PipeWire/PulseAudio): \
+Bluetooth, loa máy, tai nghe dây, USB, HDMI. Mỗi luồng âm thanh chọn thiết bị riêng, \
+có thể phát ra nhiều thiết bị cùng lúc, ghim quy tắc cho từng ứng dụng, \
+tự chuyển khi Bluetooth ngắt/kết nối lại. Phụ đề trực tiếp cho từng nguồn \
+(nhận dạng giọng nói và dịch chạy hoàn toàn trên máy, model tải về khi dùng lần đầu), \
+sao chép và lưu phụ đề kèm thời gian (.txt, .srt). Có icon khay hệ thống và công cụ dòng lệnh."""
+section = "sound"
+priority = "optional"
+depends = "$auto, libegl1, libgl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1"
+recommends = "pipewire-pulse | pulseaudio, mesa-vulkan-drivers"
+assets = [
+    ["target/release/switch-sound-gui", "usr/bin/", "755"],
+    ["target/release/switch-sound", "usr/bin/", "755"],
+    ["target/release/switch-sound-translate", "usr/bin/", "755"],
+    ["target/release/switch-sound-whisper", "usr/bin/", "755"],
+    ["../../packaging/switch-sound.desktop", "usr/share/applications/switch-sound.desktop", "644"],
+    ["../../packaging/switch-sound-autostart.desktop", "etc/xdg/autostart/switch-sound.desktop", "644"],
+    ["ui/icons/logo-256.png", "usr/share/icons/hicolor/256x256/apps/switch-sound.png", "644"],
+    ["ui/icons/logo-128.png", "usr/share/icons/hicolor/128x128/apps/switch-sound.png", "644"],
+    ["ui/fonts/OFL.txt", "usr/share/doc/switch-sound/OFL-BeVietnamPro.txt", "644"],
+]

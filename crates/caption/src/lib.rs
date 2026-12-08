@@ -1,0 +1,21 @@
+//! Phụ đề trực tiếp chạy hoàn toàn trên máy.
+//!
+//! - [`capture`]: thu âm riêng một luồng (sink-input) qua monitor stream của PulseAudio/PipeWire.
+//! - [`asr`]: nhận dạng giọng nói streaming bằng sherpa-onnx.
+//! - [`translate`]: client tới tiến trình dịch `switch-sound-translate` (CTranslate2).
+//! - [`download`]: tải model lần đầu dùng.
+//! - [`session`]: một phiên phụ đề cho một luồng (thu âm -> nhận dạng -> dịch).
+//! - [`transcript`]: lưu các câu kèm thời gian, xuất .txt / .srt.
+
+pub mod asr;
+pub mod capture;
+pub mod download;
+pub mod gpu;
+pub mod models;
+pub mod session;
+pub mod transcript;
+pub mod translate;
+pub mod whisper;
+
+/// Tần số lấy mẫu đưa vào model nhận dạng.
+pub const SAMPLE_RATE: u32 = 16_000;

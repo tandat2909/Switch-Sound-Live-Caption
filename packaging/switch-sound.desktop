@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Switch Sound
+Comment=Chọn thiết bị phát âm thanh cho từng ứng dụng
+Exec=switch-sound-gui
+Icon=switch-sound
+Terminal=false
+Categories=AudioVideo;Audio;Settings;
+Keywords=audio;sound;bluetooth;speaker;headphones;pipewire;
+StartupWMClass=switch-sound-gui

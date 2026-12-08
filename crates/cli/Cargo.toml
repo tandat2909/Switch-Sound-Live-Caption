@@ -1,0 +1,15 @@
+[package]
+name = "switch-sound-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "switch-sound"
+path = "src/main.rs"
+
+[dependencies]
+switch-sound-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true

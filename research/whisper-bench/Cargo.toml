@@ -1,0 +1,15 @@
+[package]
+name = "whisper-bench"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Nghiên cứu: đo whisper.cpp trên CPU và GPU Vulkan. Không thuộc app.
+[workspace]
+
+[dependencies]
+whisper-rs = { version = "0.16", features = ["vulkan"] }
+hound = "3"
+
+[profile.release]
+strip = true

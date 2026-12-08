@@ -1,0 +1,172 @@
+//! Client tới tiến trình `switch-sound-whisper` (whisper.cpp không chạy chung tiến trình với
+//! sherpa-onnx được). Mỗi phiên phụ đề một tiến trình; âm thanh qua stdin, kết quả JSON qua stdout.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::asr::AsrEvent;
+use crate::models::{vad_path, SpeechEntry};
+
+fn binary() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        let p = exe.with_file_name("switch-sound-whisper");
+        if p.exists() {
+            return p;
+        }
+    }
+    PathBuf::from("switch-sound-whisper")
+}
+
+enum Msg {
+    Ready,
+    Speaking(bool),
+    Final { text: String, lang: String, start: f64, end: f64 },
+    Error(String),
+}
+
+pub struct WhisperEngine {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    inbox: Arc<Mutex<Vec<Msg>>>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    base: SystemTime,
+    /// Mốc của mẫu đầu tiên trong tiến trình hiện tại (giây trong tiến trình -> giờ thật).
+    proc_base: SystemTime,
+}
+
+fn parse(line: &str) -> Option<Msg> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    Some(match v["t"].as_str()? {
+        "ready" => Msg::Ready,
+        "speaking" => Msg::Speaking(v["on"].as_bool().unwrap_or(false)),
+        "final" => Msg::Final {
+            text: v["text"].as_str()?.to_string(),
+            lang: v["lang"].as_str().unwrap_or_default().to_string(),
+            start: v["start"].as_f64().unwrap_or(0.0),
+            end: v["end"].as_f64().unwrap_or(0.0),
+        },
+        "error" => Msg::Error(v["msg"].as_str().unwrap_or("lỗi").to_string()),
+        _ => return None,
+    })
+}
+
+impl WhisperEngine {
+    pub fn new(entry: &SpeechEntry, gpu: bool, threads: i32) -> Result<Self, String> {
+        let model = entry.whisper_file().ok_or_else(|| format!("chưa tải model {}", entry.label))?;
+        let mut cmd = Command::new(binary());
+        cmd.arg("--model").arg(&model).arg("--vad").arg(vad_path());
+        cmd.arg("--threads").arg(threads.max(1).to_string());
+        cmd.arg("--lang").arg(entry.single_lang().unwrap_or("auto"));
+        if gpu {
+            cmd.arg("--gpu");
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(match std::env::var_os("SWITCH_SOUND_WHISPER_LOG") {
+                Some(p) => std::fs::File::create(p).map(Stdio::from).unwrap_or(Stdio::null()),
+                None => Stdio::null(),
+            })
+            .spawn()
+            .map_err(|e| format!("không chạy được switch-sound-whisper: {e}"))?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().ok_or("stdout")?;
+        let inbox: Arc<Mutex<Vec<Msg>>> = Arc::default();
+        let ib = inbox.clone();
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some(m) = parse(&line) {
+                    ib.lock().unwrap().push(m);
+                }
+            }
+        });
+        // Chờ nạp model xong (hoặc báo lỗi).
+        let t = Instant::now();
+        loop {
+            let first = inbox.lock().unwrap().drain(..).next();
+            match first {
+                Some(Msg::Ready) => break,
+                Some(Msg::Error(e)) => return Err(e),
+                _ => {}
+            }
+            if let Ok(Some(st)) = child.try_wait() {
+                return Err(format!("tiến trình Whisper thoát ({st})"));
+            }
+            if t.elapsed() > Duration::from_secs(120) {
+                let _ = child.kill();
+                return Err("nạp Whisper quá lâu".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let now = SystemTime::now();
+        Ok(Self { child, stdin, inbox, reader: Some(reader), base: now, proc_base: now })
+    }
+
+    pub fn set_base(&mut self, t: SystemTime) {
+        // Tiến trình tính thời gian từ mẫu đầu tiên nó nhận; dời mốc cho khớp.
+        self.base = t;
+        self.proc_base = t;
+    }
+
+    fn at(&self, secs: f64) -> SystemTime {
+        self.proc_base + Duration::from_secs_f64(secs.max(0.0))
+    }
+
+    fn collect(&mut self) -> Vec<AsrEvent> {
+        let msgs: Vec<Msg> = self.inbox.lock().unwrap().drain(..).collect();
+        msgs.into_iter()
+            .filter_map(|m| match m {
+                Msg::Speaking(on) => Some(AsrEvent::Partial(if on { "…".into() } else { String::new() })),
+                Msg::Final { text, lang, start, end } => Some(AsrEvent::Final {
+                    text,
+                    lang: (!lang.is_empty()).then_some(lang),
+                    start: self.at(start),
+                    end: self.at(end),
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn accept(&mut self, samples: &[f32]) -> Vec<AsrEvent> {
+        if let Some(w) = self.stdin.as_mut() {
+            let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+            if w.write_all(&bytes).is_err() {
+                self.stdin = None;
+            }
+        }
+        self.collect()
+    }
+
+    /// Nguồn dừng: đóng stdin để tiến trình nhận dạng nốt phần còn lại, chờ tối đa vài giây.
+    pub fn flush(&mut self) -> Option<AsrEvent> {
+        self.stdin = None;
+        let t = Instant::now();
+        let mut exited = false;
+        while t.elapsed() < Duration::from_secs(20) {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // Đọc hết các dòng còn lại trước khi gom kết quả.
+        if exited {
+            if let Some(r) = self.reader.take() {
+                let _ = r.join();
+            }
+        }
+        let _ = &self.base;
+        self.collect().into_iter().rev().find(|e| matches!(e, AsrEvent::Final { .. }))
+    }
+}
+
+impl Drop for WhisperEngine {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

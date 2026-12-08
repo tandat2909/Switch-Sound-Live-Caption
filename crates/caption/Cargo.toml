@@ -1,0 +1,19 @@
+[package]
+name = "switch-sound-caption"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Phụ đề trực tiếp chạy local: thu âm từng luồng, nhận dạng giọng nói, dịch"
+
+[dependencies]
+libpulse-binding.workspace = true
+switch-sound-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sherpa-onnx = "2"
+ureq = "2"
+bzip2 = "0.4"
+tar = "0.4"
+flate2 = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+

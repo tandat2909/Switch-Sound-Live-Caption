@@ -1,0 +1,120 @@
+//! Cấu hình người dùng: quy tắc theo ứng dụng, lưu ở ~/.config/switch-sound/config.json
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::Stream;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Rule {
+    /// Khoá ứng dụng (xem [`app_key`]).
+    pub app: String,
+    /// Tên các thiết bị (sink) mà ứng dụng luôn phát ra.
+    pub targets: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Config {
+    #[serde(default)]
+    pub rules: Vec<Rule>,
+    /// Bluetooth ngắt và không còn thiết bị nào trong quy tắc -> về loa máy.
+    #[serde(default = "yes")]
+    pub fallback_to_speaker: bool,
+    /// Phụ đề: model nhận dạng mặc định ("en" | "multi").
+    #[serde(default)]
+    pub caption_model: Option<String>,
+    /// Phụ đề: ngôn ngữ dịch mặc định (None = không dịch).
+    #[serde(default)]
+    pub caption_translate: Option<String>,
+    /// Bộ xử lý cho nhận dạng: "cpu" | "gpu" (GPU qua Vulkan, dùng cho Whisper).
+    #[serde(default)]
+    pub compute_device: Option<String>,
+    /// Số luồng CPU cho nhận dạng / dịch (None = tự chọn).
+    #[serde(default)]
+    pub cpu_threads: Option<u32>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None }
+    }
+}
+
+/// Khoá nhận diện ứng dụng: tên ứng dụng, nếu không có thì tên tiến trình.
+/// (Tên tiến trình hay trùng giữa các app: python3, electron, pacat...)
+pub fn app_key(s: &Stream) -> String {
+    let name = s.app_name.trim();
+    if !name.is_empty() {
+        name.to_lowercase()
+    } else {
+        s.binary.as_deref().unwrap_or("?").to_lowercase()
+    }
+}
+
+impl Config {
+    pub fn path() -> PathBuf {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("switch-sound").join("config.json")
+    }
+
+    /// Đọc cấu hình; file không có hoặc hỏng thì dùng mặc định.
+    pub fn load() -> Self {
+        std::fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let p = Self::path();
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = p.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(self).expect("serialize config"))?;
+        std::fs::rename(tmp, p)
+    }
+
+    pub fn rule_for(&self, app: &str) -> Option<&Rule> {
+        self.rules.iter().find(|r| r.app == app)
+    }
+
+    pub fn set_rule(&mut self, app: &str, targets: Vec<String>) {
+        match self.rules.iter_mut().find(|r| r.app == app) {
+            Some(r) => r.targets = targets,
+            None => self.rules.push(Rule { app: app.to_string(), targets }),
+        }
+    }
+
+    pub fn remove_rule(&mut self, app: &str) {
+        self.rules.retain(|r| r.app != app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_crud_and_json() {
+        let mut c = Config::default();
+        c.set_rule("chrome", vec!["bluez_output.x".into()]);
+        c.set_rule("chrome", vec!["a".into(), "b".into()]);
+        c.set_rule("spotify", vec!["a".into()]);
+        assert_eq!(c.rule_for("chrome").unwrap().targets.len(), 2);
+        c.remove_rule("spotify");
+        assert!(c.rule_for("spotify").is_none());
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back, c);
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert!(old.fallback_to_speaker);
+    }
+}

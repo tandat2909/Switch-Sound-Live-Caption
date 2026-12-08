@@ -1,0 +1,425 @@
+//! Cửa sổ phụ đề: mỗi luồng (nguồn phát) một cửa sổ và một phiên nhận dạng riêng.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use switch_sound_caption::models::{self as catalog, TRANSLATE_TARGETS};
+use switch_sound_caption::session::{Session, SessionEvent, Status};
+use switch_sound_caption::transcript::{clock, default_save_dir};
+use switch_sound_core::Config;
+
+use crate::{CaptionLine, CaptionOverlay, CaptionWindow};
+
+struct Entry {
+    window: CaptionWindow,
+    session: Session,
+    overlay: Option<Overlay>,
+    /// Câu vừa chốt (cho phụ đề nổi).
+    last_final: String,
+    last_index: Option<usize>,
+}
+
+/// Phụ đề nổi: khung chữ không viền, luôn nằm trên, kéo thả được.
+struct Overlay {
+    window: CaptionOverlay,
+    last_update: std::time::Instant,
+    _idle: slint::Timer,
+}
+
+/// Im lặng quá lâu thì xoá chữ trên phụ đề nổi (như Live Caption).
+const OVERLAY_IDLE: std::time::Duration = std::time::Duration::from_secs(7);
+
+thread_local! {
+    static OPEN: RefCell<HashMap<u32, Entry>> = RefCell::new(HashMap::new());
+    /// Giữ clipboard sống: trên X11 nội dung do chính tiến trình phục vụ.
+    static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
+}
+
+pub type SharedConfig = Arc<Mutex<Config>>;
+
+fn translate_options() -> Vec<SharedString> {
+    std::iter::once("Không dịch".into())
+        .chain(TRANSLATE_TARGETS.iter().map(|(_, n)| SharedString::from(*n)))
+        .collect()
+}
+
+fn translate_code(index: i32) -> Option<String> {
+    (index > 0).then(|| TRANSLATE_TARGETS.get(index as usize - 1).map(|(c, _)| c.to_string())).flatten()
+}
+
+fn translate_index(code: Option<&str>) -> i32 {
+    code.and_then(|c| TRANSLATE_TARGETS.iter().position(|(k, _)| *k == c))
+        .map(|i| i as i32 + 1)
+        .unwrap_or(0)
+}
+
+/// Mở (hoặc đưa lên trước) cửa sổ phụ đề của luồng `stream`.
+pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &SharedConfig) {
+    let exists = OPEN.with(|o| {
+        o.borrow().get(&stream).map(|e| {
+            let _ = e.window.show();
+        })
+    });
+    if exists.is_some() {
+        return;
+    }
+
+    let window = match CaptionWindow::new() {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("không tạo được cửa sổ phụ đề: {e}");
+            return;
+        }
+    };
+    let (mut model, tgt) = {
+        let c = config.lock().unwrap();
+        (
+            c.caption_model.clone().unwrap_or_else(|| catalog::DEFAULT_SPEECH.into()),
+            c.caption_translate.clone(),
+        )
+    };
+    let speech = catalog::speech_models();
+    if !speech.iter().any(|m| m.id == model) {
+        model = catalog::DEFAULT_SPEECH.into();
+    }
+    let lines = Rc::new(VecModel::<CaptionLine>::default());
+    window.set_source_name(name.into());
+    window.set_initial(initial.into());
+    window.set_tint(tint);
+    let (opts, idx) = model_options(&speech, &model);
+    window.set_model_options(ModelRc::new(VecModel::from(opts)));
+    window.set_model_index(idx);
+    window.set_translate_options(ModelRc::new(VecModel::from(translate_options())));
+    window.set_translate_index(translate_index(tgt.as_deref()));
+    window.set_lines(ModelRc::from(lines.clone()));
+
+    // Sự kiện từ luồng nền -> cập nhật cửa sổ (và phụ đề nổi) trên luồng giao diện.
+    let sink = Arc::new(move |ev: SessionEvent| {
+        let _ = slint::invoke_from_event_loop(move || apply_stream(stream, ev));
+    });
+    let session = Session::start(stream, name.to_string(), model.clone(), tgt, sink);
+
+    let cfg = config.clone();
+    window.on_set_model(move |i| {
+        let speech = catalog::speech_models();
+        let Some(m) = speech.get(i as usize) else { return };
+        let id = m.id.clone();
+        with(stream, |e| {
+            let (opts, idx) = model_options(&speech, &id);
+            e.window.set_model_options(ModelRc::new(VecModel::from(opts)));
+            e.window.set_model_index(idx);
+            e.session.set_model(id.clone());
+        });
+        let mut c = cfg.lock().unwrap();
+        c.caption_model = Some(id);
+        let _ = c.save();
+    });
+    let cfg = config.clone();
+    window.on_set_translate(move |i| {
+        let code = translate_code(i);
+        with(stream, |e| {
+            e.window.set_translate_index(i);
+            e.session.set_translate(code.clone());
+        });
+        let mut c = cfg.lock().unwrap();
+        c.caption_translate = code;
+        let _ = c.save();
+    });
+    window.on_copy_all(move || {
+        with(stream, |e| {
+            let text = e.session.transcript().to_text();
+            let ok = CLIPBOARD.with(|c| {
+                let mut c = c.borrow_mut();
+                if c.is_none() {
+                    *c = arboard::Clipboard::new().ok();
+                }
+                c.as_mut().map(|c| c.set_text(text).is_ok()).unwrap_or(false)
+            });
+            e.window.set_notice(if ok { "Đã sao chép toàn bộ phụ đề" } else { "Không truy cập được clipboard" }.into());
+        });
+    });
+    window.on_save(move || {
+        with(stream, |e| {
+            let t = e.session.transcript();
+            if t.lines.is_empty() {
+                e.window.set_notice("Chưa có câu nào để lưu".into());
+                return;
+            }
+            let msg = match t.save(&default_save_dir()) {
+                Ok(p) => format!(
+                    "Đã lưu {} (+ .srt)",
+                    p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
+                ),
+                Err(err) => format!("Không lưu được: {err}"),
+            };
+            e.window.set_notice(msg.into());
+        });
+    });
+    window.on_open_folder(|| {
+        let _ = std::process::Command::new("xdg-open").arg(default_save_dir()).spawn();
+    });
+    let l = lines.clone();
+    window.on_clear(move || {
+        with(stream, |e| {
+            e.session.clear();
+            l.set_vec(Vec::new());
+            e.window.set_line_count(0);
+            e.window.set_partial("".into());
+            e.window.set_notice("".into());
+        });
+    });
+    window.on_toggle_overlay(move || toggle_overlay(stream));
+    // Đóng cửa sổ = dừng phụ đề của luồng này.
+    window.window().on_close_requested(move || {
+        let _ = slint::invoke_from_event_loop(move || {
+            let removed = OPEN.with(|o| o.borrow_mut().remove(&stream));
+            if let Some(Some(ov)) = removed.map(|e| e.overlay) {
+                let _ = ov.window.hide();
+            }
+        });
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    if let Err(e) = window.show() {
+        eprintln!("không hiện được cửa sổ phụ đề: {e}");
+    }
+    OPEN.with(|o| {
+        o.borrow_mut().insert(stream, Entry { window, session, overlay: None, last_final: String::new(), last_index: None })
+    });
+}
+
+/// Tên các model nhận dạng cho danh sách chọn, kèm vị trí model đang dùng.
+fn model_options(speech: &[catalog::SpeechEntry], current: &str) -> (Vec<SharedString>, i32) {
+    let opts = speech
+        .iter()
+        .map(|m| {
+            let gpu = if m.engine == catalog::Engine::Whisper { " · CPU/GPU" } else { "" };
+            if m.is_installed() {
+                SharedString::from(format!("{}{gpu}", m.label))
+            } else {
+                SharedString::from(format!("{} — chưa tải ({} MB){gpu}", m.label, m.size_mb))
+            }
+        })
+        .collect();
+    let idx = speech.iter().position(|m| m.id == current).unwrap_or(0) as i32;
+    (opts, idx)
+}
+
+fn with(stream: u32, f: impl FnOnce(&Entry)) {
+    OPEN.with(|o| {
+        if let Some(e) = o.borrow().get(&stream) {
+            f(e);
+        }
+    });
+}
+
+/// Bật / tắt phụ đề nổi của luồng.
+pub fn toggle_overlay(stream: u32) {
+    let had = OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        let e = o.get_mut(&stream)?;
+        let had = e.overlay.take().map(|ov| {
+            let _ = ov.window.hide();
+        });
+        e.window.set_overlay_on(false);
+        had
+    });
+    if had.is_some() {
+        return;
+    }
+    let Ok(ov) = crate::create_as(crate::WinKind::Overlay, CaptionOverlay::new) else { return };
+
+    // Lấy thông tin từ cửa sổ phụ đề: tên nguồn, đang dịch không, màn hình đang dùng.
+    let monitor = OPEN.with(|o| {
+        let o = o.borrow();
+        let e = o.get(&stream)?;
+        ov.set_source_name(e.window.get_source_name());
+        ov.set_translating(e.window.get_translate_index() > 0);
+        ov.set_text(e.last_final.as_str().into());
+        use slint::winit_030::WinitWindowAccessor;
+        e.window
+            .window()
+            .with_winit_window(|w| w.current_monitor().map(|m| (m.position(), m.size())))
+            .flatten()
+    });
+
+    let wk = ov.as_weak();
+    ov.on_drag_by(move |dx, dy| {
+        if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
+            eprintln!("overlay drag-by {dx} {dy}");
+        }
+        if let Some(o) = wk.upgrade() {
+            let p = o.window().position();
+            let s = o.window().scale_factor();
+            o.window().set_position(slint::PhysicalPosition::new(p.x + (dx * s) as i32, p.y + (dy * s) as i32));
+        }
+    });
+    ov.on_close_overlay(move || {
+        let _ = slint::invoke_from_event_loop(move || toggle_overlay(stream));
+    });
+    let wk = ov.as_weak();
+    ov.on_cycle_mode(move || {
+        if let Some(o) = wk.upgrade() {
+            let next = match o.get_mode().as_str() {
+                "both" => "original",
+                "original" => "translation",
+                _ => "both",
+            };
+            o.set_mode(next.into());
+        }
+    });
+
+    // Hẹn giờ xoá chữ khi im lặng.
+    let idle = slint::Timer::default();
+    idle.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
+        OPEN.with(|o| {
+            if let Some(Some(ov)) = o.borrow().get(&stream).map(|e| e.overlay.as_ref()) {
+                if ov.last_update.elapsed() > OVERLAY_IDLE && ov.window.get_text() != "" {
+                    ov.window.set_text("".into());
+                    ov.window.set_translation("".into());
+                }
+            }
+        });
+    });
+
+    // Neo theo mép dưới: chữ nhiều lên thì khung mọc lên trên, không tràn khỏi đáy màn hình.
+    {
+        use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
+        let last_h = std::cell::Cell::new(0u32);
+        ov.window().on_winit_window_event(move |w, e| {
+            if let WindowEvent::Resized(size) = e {
+                let prev = last_h.replace(size.height);
+                if prev != 0 && prev != size.height {
+                    let p = w.position();
+                    w.set_position(slint::PhysicalPosition::new(p.x, p.y - (size.height as i32 - prev as i32)));
+                }
+            }
+            EventResult::Propagate
+        });
+    }
+    let _ = ov.show();
+    // Đặt giữa phía dưới màn hình. Cửa sổ X11 chỉ được tạo ở vòng sự kiện kế tiếp,
+    // nên chờ một chút rồi mới đặt vị trí.
+    let wk = ov.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
+        use slint::winit_030::WinitWindowAccessor;
+        let Some(ov) = wk.upgrade() else { return };
+        let mon = monitor.or_else(|| {
+            ov.window()
+                .with_winit_window(|w| {
+                    w.current_monitor()
+                        .or_else(|| w.primary_monitor())
+                        .or_else(|| w.available_monitors().next())
+                        .map(|m| (m.position(), m.size()))
+                })
+                .flatten()
+        });
+        let scale = ov.window().scale_factor();
+        let w = (ov.get_box_width() * scale) as i32;
+        if let Some((pos, size)) = mon {
+            let x = pos.x + (size.width as i32 - w) / 2;
+            let y = pos.y + size.height as i32 - (170.0 * scale) as i32;
+            ov.window().set_position(slint::PhysicalPosition::new(x.max(pos.x), y.max(pos.y)));
+        }
+        if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
+            eprintln!("overlay: monitor={mon:?} pos={:?}", ov.window().position());
+        }
+    });
+    OPEN.with(|o| {
+        if let Some(e) = o.borrow_mut().get_mut(&stream) {
+            e.window.set_overlay_on(true);
+            e.overlay = Some(Overlay { window: ov, last_update: std::time::Instant::now(), _idle: idle });
+        }
+    });
+}
+
+/// Áp sự kiện cho cửa sổ phụ đề và phụ đề nổi của luồng.
+fn apply_stream(stream: u32, ev: SessionEvent) {
+    OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        let Some(e) = o.get_mut(&stream) else { return };
+        let translating = e.window.get_translate_index() > 0;
+        if let Some(ov) = e.overlay.as_mut() {
+            match &ev {
+                SessionEvent::Partial(p) => {
+                    let t = format!("{} {}", e.last_final, p).trim().to_string();
+                    if !p.is_empty() {
+                        ov.window.set_text(t.into());
+                        ov.last_update = std::time::Instant::now();
+                    }
+                }
+                SessionEvent::Line { line, .. } => {
+                    ov.window.set_text(line.text.as_str().into());
+                    ov.window.set_translation("".into());
+                    ov.last_update = std::time::Instant::now();
+                }
+                SessionEvent::Translation { index, text, failed } => {
+                    if Some(*index) == e.last_index && !failed {
+                        ov.window.set_translation(text.as_str().into());
+                        ov.last_update = std::time::Instant::now();
+                    }
+                }
+                SessionEvent::Status(_) => {}
+            }
+            ov.window.set_translating(translating);
+        }
+        if let SessionEvent::Line { index, line, .. } = &ev {
+            // Câu đang nói tiếp theo sẽ nối sau câu này trên phụ đề nổi.
+            e.last_final = line.text.clone();
+            e.last_index = Some(*index);
+            if let Some(ov) = e.overlay.as_ref() {
+                ov.window.set_text(e.last_final.as_str().into());
+            }
+        }
+        apply(&e.window, ev);
+    });
+}
+
+fn apply(win: &CaptionWindow, ev: SessionEvent) {
+    let lines = win.get_lines();
+    let Some(vm) = lines.as_any().downcast_ref::<VecModel<CaptionLine>>() else { return };
+    match ev {
+        SessionEvent::Status(s) => {
+            let (kind, text, progress) = match s {
+                Status::Downloading { what, percent } => ("download", format!("Đang tải {what}... {percent}%"), percent as i32),
+                Status::LoadingModel => ("loading", "Đang nạp model nhận dạng...".into(), -1),
+                Status::Listening { device } => ("listen", format!("Đang nghe · {device}"), -1),
+                Status::SourceGone => ("gone", "Nguồn đã ngừng phát — phụ đề vẫn được giữ để sao chép / lưu".into(), -1),
+                Status::Error(e) => ("error", format!("Lỗi: {e}"), -1),
+            };
+            win.set_status_kind(kind.into());
+            win.set_status_text(text.into());
+            win.set_progress(progress);
+        }
+        SessionEvent::Partial(p) => win.set_partial(p.into()),
+        SessionEvent::Line { index, line, translating } => {
+            let row = CaptionLine {
+                time: clock(line.start).into(),
+                text: line.text.into(),
+                translation: "".into(),
+                pending: translating,
+                failed: false,
+            };
+            // index khớp vị trí trong bản ghi (bản ghi có thể vừa bị xoá).
+            if index >= vm.row_count() {
+                vm.push(row);
+            } else {
+                vm.set_row_data(index, row);
+            }
+            win.set_line_count(vm.row_count() as i32);
+        }
+        SessionEvent::Translation { index, text, failed } => {
+            if let Some(mut row) = vm.row_data(index) {
+                row.translation = text.into();
+                row.pending = false;
+                row.failed = failed;
+                vm.set_row_data(index, row);
+                // Bản dịch làm câu cao thêm: cuộn lại xuống cuối.
+                win.set_line_count(win.get_line_count() + 1);
+            }
+        }
+    }
+}
