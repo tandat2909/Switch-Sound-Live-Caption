@@ -1,0 +1,222 @@
+# Kế hoạch triển khai: đa nền tảng, AI API, đa ngôn ngữ
+
+> Cập nhật: 2026-12-09 · Trạng thái: **kế hoạch** (chưa triển khai)
+
+Ba mục lớn:
+
+1. Build app cho **macOS, Windows, Linux** (Linux chạy được trên nhiều distro).
+2. Tích hợp **AI API**: tab cài đặt riêng, interface chung cho các nhà cung cấp, logo, kết nối nhanh hoặc cấu hình tay, tuỳ chọn hiện đúng theo khả năng từng nhà cung cấp.
+3. **Đa ngôn ngữ**: tiếng Việt (ngôn ngữ gốc, ưu tiên) và tiếng Anh, dịch toàn bộ app.
+
+---
+
+## 1. Build cho macOS, Windows, Linux
+
+### 1.1 Hiện trạng và phần phải viết lại
+
+| Thành phần | Hiện tại (Linux) | macOS | Windows |
+|---|---|---|---|
+| Giao diện Slint | chạy | chạy | chạy |
+| Nhận dạng (sherpa-onnx), Whisper, dịch (CTranslate2) | chạy, tiến trình riêng | có bản mac; Whisper dùng **Metal** thay Vulkan | có bản Windows; Whisper dùng Vulkan |
+| **Điều khiển âm thanh** (`crates/core`) | giao thức PulseAudio | **viết mới** bằng CoreAudio | **viết mới** bằng WASAPI |
+| Thu âm từng luồng (phụ đề) | `pa_stream_set_monitor_stream` | Core Audio Process Tap (macOS **14.2+**) | Process Loopback (Windows 10 **2004+**) |
+| Icon khay | tự viết qua D-Bus (StatusNotifierItem) | crate `tray-icon` | crate `tray-icon` |
+| Tên bài / ảnh bìa (MPRIS) | D-Bus | không có API công khai → tắt tính năng | SMTC (`GlobalSystemMediaTransportControls`) |
+| Kiểu cửa sổ (popup khay, phụ đề nổi) | gắn chặt X11 (window type, override-redirect) | NSWindow mức floating | `WS_EX_TOPMOST`, `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW` |
+| Hộp thoại chọn thư mục / file | `zenity` | crate `rfd` | crate `rfd` |
+| Mở thư mục, danh sách font | `xdg-open`, `fc-list` | crate `opener`, `fontdb` | như mac |
+
+### 1.2 Chuyển âm thanh từng ứng dụng: mỗi hệ điều hành một kiểu
+
+- **Linux**: giữ nguyên (PipeWire / PulseAudio).
+- **Windows**:
+  - Đổi thiết bị phát cho từng app qua API không công khai `IAudioPolicyConfig` (EarTrumpet, SoundSwitch đang dùng), từ Windows 10 1803.
+  - **Không có** sẵn "một app phát ra nhiều thiết bị": phải thu âm (loopback) rồi phát lại ra thiết bị thứ hai, nên trễ khoảng 20–50 ms.
+- **macOS**:
+  - Không có API đổi thiết bị cho từng app.
+  - Cách khả thi không cần driver: **Core Audio Tap** (macOS 14.2+). Thu âm app, tắt tiếng bản gốc, phát lại ra thiết bị chọn. Cách này cũng làm được phát ra nhiều thiết bị.
+  - Cần người dùng cấp quyền "Ghi âm thanh hệ thống".
+  - macOS cũ hơn phải cài driver âm thanh ảo (kiểu BlackHole). Đề xuất **không hỗ trợ**.
+- **Vì sao "phát ra nhiều thiết bị" bị trễ trên Windows/macOS**:
+  - Nguyên nhân gốc: mỗi card âm thanh có đồng hồ phần cứng riêng (lệch vài phần triệu), nên phát một tín hiệu ra hai card thì phần mềm nào cũng phải đệm rồi resample để bù lệch.
+  - Linux (PipeWire) cũng vậy: sink gộp resample và đệm khoảng một chu kỳ (~20 ms với 1024/48 kHz). PipeWire tự lo nên ít ai để ý.
+  - Windows/macOS chỉ cho mỗi app phát ra một thiết bị. Bản thứ hai phải đi đường vòng: thu lại (gói khoảng 10 ms) → bộ đệm chống lệch đồng hồ giữa hai thiết bị (10–30 ms) → phát ra (khoảng 10 ms). Tổng chậm hơn bản gốc khoảng 20–50 ms; hai loa cùng phòng nghe hơi vọng.
+  - **Hướng xử lý đề xuất**: khi người dùng chọn từ 2 thiết bị trở lên, tắt tiếng bản gốc và Switch Sound tự phát cả hai bản. Hai bản đi cùng một đường nên khớp nhau; cả âm thanh chậm đều khoảng 20–50 ms so với hình (dưới khoảng 45 ms hầu như không nhận ra).
+  - Chọn một thiết bị thì vẫn chuyển thẳng, không trễ.
+  - macOS có aggregate device tự bù lệch đồng hồ, nên dễ hơn Windows.
+- **Không can thiệp ở mức driver trên Windows** (quyết định 2026-12-09):
+  - Driver âm thanh ảo chạy kernel phải được Microsoft ký (chứng chỉ EV, Partner Center). Dự án không mua chứng chỉ, nên driver chỉ chạy ở chế độ test-signing; lỗi driver có thể gây màn hình xanh.
+  - APO chỉ xử lý âm thanh trên một thiết bị, không đẩy sang thiết bị khác được.
+  - Sửa driver của hãng card thì không làm được.
+  - Chèn DLL vào app thì bị antivirus và anti-cheat chặn.
+  - Làm ở driver vẫn trễ vì lệch đồng hồ giữa các card (Voicemeeter cũng trễ hàng chục ms).
+  - **Hỗ trợ tuỳ chọn**: nếu máy đã cài sẵn **VB-Cable / Voicemeeter** (driver đã được ký), app nhận ra và cho dùng làm thiết bị trung gian.
+- **Nhận biết cắm tai nghe**: Windows/macOS chỉ biết thiết bị xuất hiện hay mất. Không có trạng thái jack từng cổng như PulseAudio.
+
+### 1.3 Kiến trúc: interface chung theo nền tảng
+
+```rust
+trait AudioBackend {
+    fn capabilities(&self) -> Caps;   // per_app_route, multi_device, jack_detect, per_stream_capture
+    fn devices(&mut self) -> Result<Vec<Device>>;
+    fn streams(&mut self) -> Result<Vec<Stream>>;          // Windows: audio session; mac: process
+    fn route(&mut self, stream: &Stream, targets: &[DeviceId]) -> Result<()>;
+    fn set_volume(&mut self, ..); fn set_mute(&mut self, ..); fn set_default(&mut self, ..);
+    fn events(&mut self) -> Receiver<Event>;
+}
+trait StreamCapture { fn start(stream: &Stream, tx: Sender<CaptureEvent>) -> Handle; } // cho phụ đề
+trait MediaInfo { fn sessions(&self) -> Vec<MediaSession>; }                         // MPRIS / SMTC / (mac: không)
+```
+
+- Code hiện tại → `backend/pulse.rs`; thêm `backend/wasapi.rs`, `backend/coreaudio.rs`.
+- Giao diện đọc `capabilities()` để **ẩn tính năng nền tảng không làm được**, ví dụ phát ra nhiều thiết bị hay trạng thái jack.
+- Các phần đang gắn X11 (`window_kind.rs`, `tray_popup.rs`, `sni.rs`) tách theo `cfg(target_os)`.
+
+### 1.4 Đóng gói và build
+
+| Nền tảng | Build ở đâu | Gói | Lưu ý |
+|---|---|---|---|
+| Linux | Docker, hạ base image xuống **glibc 2.28** (manylinux_2_28 / AlmaLinux 8) để chạy nhiều distro | `.deb`, `.rpm`, **AppImage**, Flatpak (sau, cần `--socket=pulseaudio`) | Arch: AUR từ AppImage. Wayland không cho tự đặt vị trí cửa sổ nên phụ đề nổi và popup khay chạy qua XWayland |
+| Windows | **Build tay trên máy Windows** (MSVC). Không cross-compile từ Linux vì thư viện C++ (sherpa, whisper, ct2) khó build chéo | `.msi` hoặc NSIS (`cargo-packager`) | Không ký số thì SmartScreen cảnh báo |
+| macOS | **trên máy Mac**: `build-macos.sh` build arm64 + x86_64, ghép `lipo` thành universal, tạo `.app` và `.dmg` | `.dmg` | Cần `NSAudioCaptureUsageDescription`. Muốn mở không bị chặn: ký và notarize bằng Apple Developer ID (99 USD/năm) |
+
+---
+
+## 2. Tích hợp AI API
+
+### 2.1 Gom nhà cung cấp theo chuẩn API
+
+| Adapter | Nhà cung cấp |
+|---|---|
+| **OpenAI-compatible** (`/v1/chat/completions`, `/v1/models`, `/v1/audio/transcriptions`) | OpenAI (ChatGPT API), OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, Fireworks, **local**: Ollama, LM Studio, llama.cpp server, vLLM, LocalAI, Jan |
+| **Anthropic Messages** | Claude API |
+| **Google Gemini** (`generateContent`, `streamGenerateContent`) | Gemini API |
+| **Azure OpenAI** (URL theo deployment, `api-version`) | Azure |
+
+Bốn adapter phủ hầu hết nhà cung cấp. Thêm nhà cung cấp mới thường chỉ cần một dòng cấu hình: tên, logo, base URL, adapter, khả năng.
+
+### 2.2 Interface chung
+
+```rust
+trait AiProvider {
+    fn caps(&self) -> AiCaps;   // chat, stream, translate, stt_file, stt_realtime, models_list, oauth
+    fn list_models(&self) -> Result<Vec<ModelInfo>>;
+    fn chat(&self, req: ChatRequest, on_token: Option<&dyn Fn(&str)>) -> Result<String>; // stream nếu có
+    fn transcribe(&self, audio: &[f32]) -> Result<String>;          // nếu stt_file
+    fn realtime(&self) -> Option<Box<dyn RealtimeStt>>;             // nếu stt_realtime
+}
+```
+
+Lựa chọn trong app được lọc theo `caps`. Chỉ nhà cung cấp hỗ trợ tính năng mới hiện trong ô chọn tương ứng:
+
+- **Dịch phụ đề**: "Dịch bằng: Opus-MT (máy) / Claude / GPT / Gemini / Ollama…". LLM dịch tốt hơn nhờ gửi kèm vài câu trước làm ngữ cảnh. Có streaming thì bản dịch hiện dần.
+- **Nhận dạng giọng nói qua API**:
+  - theo câu: OpenAI `gpt-4o-transcribe` / Whisper, Groq Whisper;
+  - realtime: OpenAI Realtime, Gemini Live.
+  - Hiện chung danh sách model với Zipformer và Whisper.
+- **Tóm tắt nội dung phụ đề** (xem 2.4).
+
+### 2.3 Tab "AI API" trong Cài đặt
+
+- **Thẻ nhà cung cấp**: lưới thẻ có **logo**, trạng thái (chưa kết nối / đã kết nối / lỗi), nhãn khả năng (Chat · Stream · STT · Realtime).
+- **Kết nối**:
+  - **Bấm một lần**:
+    - OpenRouter có OAuth PKCE thật: mở trình duyệt, cấp quyền, app nhận key.
+    - Ollama, LM Studio, llama.cpp tự phát hiện ở localhost (cổng 11434, 1234, 8080).
+  - **Claude, OpenAI, Gemini, Groq…**: không có OAuth cho app bên thứ ba. Nút "Lấy API key" mở đúng trang tạo key của hãng, người dùng dán key vào. Không giả lập đăng nhập.
+  - **Cấu hình tay**: base URL, API key, model, header thêm (cho mọi server tương thích OpenAI).
+- **Nút "Kiểm tra"**: gọi `list_models` hoặc một request nhỏ để xác nhận key.
+- **Lưu key** trong keychain hệ điều hành (crate `keyring`: Keychain / Credential Manager / Secret Service), **không** ghi vào `config.json`.
+- **Quyền riêng tư**: app đang quảng cáo "chạy hoàn toàn trên máy". Khi dùng API, cửa sổ phụ đề ghi rõ "Đang gửi tới …".
+- **Logo**: dùng file SVG chính thức theo hướng dẫn thương hiệu của từng hãng, chỉ để nhận diện, không chỉnh sửa.
+
+### 2.4 Tóm tắt và đề xuất hành động từ phụ đề
+
+Thứ tự làm phần AI (quyết định 2026-12-09):
+
+1. Dịch phụ đề.
+2. Nhận dạng giọng nói qua API.
+3. Tóm tắt nội dung phụ đề.
+
+Tóm tắt không dừng ở một đoạn văn, mà ra **checklist hoặc đề xuất** tuỳ nội dung:
+
+- **Tự nhận diện loại nội dung** từ phụ đề rồi chọn cách trình bày:
+
+  | Loại nội dung | Kết quả |
+  |---|---|
+  | Cuộc họp / trao đổi công việc | Danh sách việc cần làm (ai, việc gì, hạn nếu có nhắc), các quyết định đã chốt, câu hỏi còn mở |
+  | Bài giảng / video hướng dẫn | Ý chính, các bước làm theo dạng checklist, thuật ngữ cần nhớ |
+  | Tin tức / podcast / phỏng vấn | Tóm tắt theo ý, nhân vật và số liệu được nhắc tới |
+  | Nội dung khác | Tóm tắt ngắn kèm đề xuất "bạn có muốn…" (ví dụ tạo checklist, trích câu quan trọng) |
+
+- **Người dùng yêu cầu**: ô nhập yêu cầu tự do, ví dụ "liệt kê các deadline", "viết email tóm tắt cho sếp"; kèm vài mẫu yêu cầu có sẵn.
+- **Kết quả là checklist tương tác**:
+  - tick được từng mục;
+  - sao chép hoặc lưu kèm file phụ đề (`.md`);
+  - mỗi mục có mốc thời gian trỏ về đoạn phụ đề gốc.
+- **Phạm vi gửi đi**: toàn bộ phiên hoặc đoạn chọn. Phiên dài thì chia đoạn, tóm tắt từng đoạn rồi gộp (map-reduce), tránh vượt giới hạn ngữ cảnh của model.
+- **Khả năng nhà cung cấp**: chỉ nhà cung cấp có `chat` mới hiện. Model hỗ trợ JSON / structured output dùng để ra checklist chuẩn; model không hỗ trợ thì phân tích Markdown.
+
+---
+
+## 3. Đa ngôn ngữ (tiếng Việt là gốc, tiếng Anh là bản dịch)
+
+### 3.1 Khối lượng
+
+- Giao diện Slint: khoảng **140 chuỗi** (nhãn, tooltip, placeholder, mô tả).
+- Code Rust: khoảng **190 chuỗi** người dùng nhìn thấy. Nhiều nhất ở `settings_page.rs`, `cli`, `core/backend.rs`, `captions.rs`, `download.rs`.
+
+### 3.2 Cách làm
+
+| Phần | Cách làm |
+|---|---|
+| **Ngôn ngữ gốc** | **Tiếng Việt** (quyết định 2026-12-09). Chuỗi trong code giữ tiếng Việt; tiếng Anh nằm trong file bản dịch |
+| **Giao diện Slint** | `@tr("Ứng dụng đang phát")`; bản dịch `en.po` đóng gói vào app (`with_bundled_translations`); đổi ngôn ngữ ngay khi đang chạy bằng `slint::select_bundled_translation(..)`, **không cần khởi động lại**. Hỗ trợ số nhiều |
+| **Chuỗi trong Rust** | Module `i18n` với macro `t!("…", args)`. Bản dịch `locales/en.toml` nhúng vào binary, không phụ thuộc gettext/libintl (dễ build Windows/macOS) |
+| **Chọn ngôn ngữ** | Cài đặt > Chung > "Ngôn ngữ": Tiếng Việt (mặc định) / English / Theo hệ thống. "Theo hệ thống": máy tiếng Việt → Tiếng Việt, còn lại → English. Đọc ngôn ngữ hệ thống bằng crate `sys-locale` |
+| **Ngoài app** | `.desktop` (Name/Comment theo ngôn ngữ), mô tả gói `.deb`/`.rpm`/`.msi`, tooltip icon khay, thông báo xin quyền macOS (`InfoPlist.strings`), README Việt + Anh |
+| **Không dịch** | Log debug giữ tiếng Anh; tên model và thương hiệu giữ nguyên |
+
+### 3.3 Kiểm soát chất lượng
+
+- Test tự động báo chuỗi thiếu bản dịch hoặc key thừa.
+- Chuỗi mới luôn viết tiếng Việt và thêm bản tiếng Anh ngay lúc đó.
+- Người dùng duyệt thuật ngữ, ví dụ "luồng" ↔ "stream", "thiết bị phát" ↔ "output device".
+- Kiểm tra bố cục với tiếng Anh. Chỗ dễ vỡ: tab Cài đặt rộng cố định 150px, nút chọn thiết bị giới hạn 120px.
+
+---
+
+## 4. Thứ tự triển khai
+
+| Giai đoạn | Nội dung | Ước lượng thô |
+|---|---|---|
+| 0 | Tách interface theo nền tảng (`AudioBackend`, `StreamCapture`, `MediaInfo`); bỏ phụ thuộc X11, zenity, fc-list, xdg-open; tray sang `tray-icon` | 1 tuần |
+| 0.5 | **Đa ngôn ngữ**: hạ tầng `@tr` / `t!()`, chuyển khoảng 330 chuỗi, chọn ngôn ngữ, bản tiếng Anh, kiểm tra bố cục | 4–5 ngày |
+| 1 | Linux nhiều distro: glibc 2.28, AppImage, `.rpm`; script build tay cho từng nền tảng | 3–4 ngày |
+| 2 | **AI API**: interface, 4 adapter, tab cài đặt, keychain, dịch phụ đề bằng LLM (streaming) | 1–1,5 tuần |
+| 3 | AI nhận dạng giọng nói: theo câu, rồi realtime | 1 tuần |
+| 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` | 1 tuần |
+| 4 | **Windows**: backend WASAPI, process loopback, SMTC, `.msi` | 1,5–2 tuần |
+| 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký số | 2 tuần |
+
+Lý do sắp xếp:
+
+- Làm đa ngôn ngữ ngay sau giai đoạn 0, để tab AI API và giao diện Windows/macOS dùng `@tr` / `t!()` từ đầu, không phải sửa hai lần.
+- AI API làm trước Windows/macOS vì không phụ thuộc nền tảng và dùng được ngay trên Linux.
+
+---
+
+## 5. Quyết định (2026-12-09)
+
+| # | Câu hỏi | Quyết định |
+|---|---|---|
+| 1 | macOS | Hỗ trợ **macOS 14.2+** (Core Audio Tap). Dự án được đưa lên máy Mac và chạy/build trực tiếp trên đó |
+| 2 | Ký số (Apple Developer ID, chứng chỉ Windows) | **Không mua**. Người dùng sẽ thấy cảnh báo: macOS phải chuột phải → Mở (hoặc bỏ thuộc tính quarantine), Windows SmartScreen chọn "Vẫn chạy". Trên máy Mac tự build thì app tự ký ad-hoc nên chạy bình thường |
+| 3 | Phát ra nhiều thiết bị trên Windows/macOS | **Làm ở chế độ người dùng**: chọn 1 thiết bị thì chuyển thẳng, không trễ; chọn từ 2 thiết bị thì tắt bản gốc, Switch Sound tự phát cả hai bản cho khớp nhau (cả âm thanh chậm khoảng 20–50 ms). Không viết driver; hỗ trợ tuỳ chọn VB-Cable / Voicemeeter nếu máy đã cài (mục 1.2) |
+| 4 | Thứ tự phần AI | Làm cả 3: **dịch phụ đề → nhận dạng giọng nói qua API → tóm tắt** (checklist, việc cần làm, đề xuất theo nội dung hoặc theo yêu cầu người dùng; mục 2.4) |
+| 5 | Cách build | **Build tay trên từng máy** (Linux: Docker; Windows: máy Windows; macOS: máy Mac). Không dùng GitHub Actions |
+| 6 | Lệnh dòng lệnh `switch-sound` | **Dịch theo ngôn ngữ như app** |
+
+Đã quyết định trước đó:
+
+- Ngôn ngữ gốc là **tiếng Việt**, ưu tiên tiếng Việt; tiếng Anh là bản dịch.
