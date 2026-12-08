@@ -1,4 +1,5 @@
-//! switch-sound-whisper: nhận dạng giọng nói bằng Whisper, chạy được trên GPU mọi hãng qua Vulkan.
+//! switch-sound-whisper: nhận dạng giọng nói bằng Whisper, chạy được trên GPU mọi hãng qua Vulkan
+//! (Linux / Windows) hoặc Metal (macOS).
 //!
 //! Đầu vào (stdin): âm thanh f32 little-endian, mono, 16 kHz, liên tục.
 //! Đầu ra (stdout): mỗi dòng một JSON

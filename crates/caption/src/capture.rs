@@ -3,6 +3,7 @@
 //! Linux: dùng `pa_stream_set_monitor_stream`: một luồng ghi âm gắn vào đúng sink-input,
 //! nhận âm thanh dạng f32 mono 16 kHz (máy chủ âm thanh tự chuyển đổi).
 //! Windows: process loopback (Windows 10 2004+), thu theo tiến trình của luồng, xem `wasapi.rs`.
+//! macOS 14.2+: Core Audio process tap của tiến trình đang phát, tự trộn mono và hạ về 16 kHz.
 //! Hệ điều hành khác: chưa hỗ trợ, thu âm kết thúc ngay với [`CaptureEvent::Ended`].
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,15 +15,19 @@ use std::thread::JoinHandle;
 mod pulse;
 #[cfg(target_os = "linux")]
 use pulse as imp;
+#[cfg(target_os = "macos")]
+mod coreaudio;
+#[cfg(target_os = "macos")]
+use coreaudio as imp;
 #[cfg(windows)]
 mod wasapi;
 #[cfg(windows)]
 use wasapi as imp;
 #[cfg(any(windows, test))]
 mod convert;
-#[cfg(all(not(target_os = "linux"), not(windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod stub;
-#[cfg(all(not(target_os = "linux"), not(windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 use stub as imp;
 
 /// Lý do kết thúc khi luồng nguồn không còn (để phía trên phân biệt với lỗi thật).

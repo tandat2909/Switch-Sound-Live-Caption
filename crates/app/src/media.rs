@@ -12,6 +12,11 @@
 //!
 //! Linux: MPRIS qua D-Bus (`mpris.rs`). Windows: SMTC (`smtc.rs`), chỉ có tên bài / ảnh bìa,
 //! không nhớ thiết bị theo tab. Hệ điều hành khác: `start` không làm gì, `info` luôn trả về `None`.
+//!
+//! macOS cố ý không có: thông tin "Đang phát" (Now Playing) chỉ đọc được qua framework riêng
+//! `MediaRemote.framework` (API không công khai; từ macOS 15.4 còn bị chặn với app không phải của
+//! Apple), và nó chỉ báo một nguồn đang phát chung cho cả máy, không gắn với tiến trình / tab nào
+//! nên không ghép được với luồng âm thanh như MPRIS.
 
 use std::path::PathBuf;
 

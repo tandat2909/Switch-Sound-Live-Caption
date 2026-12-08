@@ -1,6 +1,6 @@
 # Kế hoạch triển khai: đa nền tảng, AI API, đa ngôn ngữ
 
-> Cập nhật: 2026-12-09 · Trạng thái: **đang triển khai** (Windows: đã viết code, chờ kiểm tra trên máy thật, xem mục 1.5)
+> Cập nhật: 2026-12-09 · Trạng thái: **đang triển khai** — Windows: đã viết code, chờ kiểm tra trên máy thật (mục 1.5); macOS: đã viết code, chờ kiểm tra trên máy Mac (mục 6)
 
 Ba mục lớn:
 
@@ -244,3 +244,37 @@ Lý do sắp xếp:
 Đã quyết định trước đó:
 
 - Ngôn ngữ gốc là **tiếng Việt**, ưu tiên tiếng Việt; tiếng Anh là bản dịch.
+
+---
+
+## 6. Trạng thái giai đoạn 5 (macOS)
+
+> Cập nhật 2026-12-09. Code đã viết trên Linux; chưa build / chạy trên máy Mac thật.
+
+### 6.1 Đã làm
+
+| Phần | File | Ghi chú |
+|---|---|---|
+| Backend Core Audio | `crates/core/src/backend/coreaudio.rs` | Thiết bị phát (`kAudioHardwarePropertyDevices`, chỉ thiết bị có luồng ra), tên, UID (`Device::name` = UID, ổn định cho quy tắc), mặc định (đọc / đặt), âm lượng / tắt tiếng (phần tử chính, không có thì kênh 1–2), loại thiết bị theo transport type, "Tai nghe dây" cho thiết bị gắn trong. Luồng = tiến trình đang phát (`kAudioHardwarePropertyProcessObjectList`, PID, bundle id, tên `.app` ngoài cùng — gộp Helper của Chrome / Electron) |
+| Chuyển ứng dụng / nhiều thiết bị | `crates/core/src/backend/coreaudio_route.rs` | `CATapDescription` "muted when tapped" + aggregate device riêng tư (tap + các thiết bị đích, thiết bị đầu làm đồng hồ, các thiết bị sau bật drift compensation) + IOProc chép tap ra từng thiết bị. Chỉ bật luồng vào của tap (`kAudioDevicePropertyIOProcStreamUsage`) để không mở micro của tai nghe. Nhiều thiết bị: backend giả lập `module-combine-sink` thành "thiết bị gộp" ảo, nên `routing.rs` / `engine.rs` dùng chung với Linux. Route dùng chung trong tiến trình; backend cuối cùng đóng thì gỡ hết (dừng IOProc → huỷ aggregate → huỷ tap) |
+| Sự kiện | `coreaudio.rs` | Listener của đối tượng hệ thống (thiết bị, mặc định, danh sách tiến trình) + dò mỗi giây (tiến trình bắt đầu / ngừng phát không có listener chung) |
+| Phần thuần + test | `crates/core/src/backend/coreaudio_util.rs` | Đổi âm lượng, phân loại, tên app, đọc tham số combo, chép buffer (stereo / mono / nhiều kênh / non-interleaved), downmix, hạ tần số 16 kHz. Test chạy trên Linux |
+| Thu âm cho phụ đề | `crates/caption/src/capture/coreaudio.rs` | Tap không tắt tiếng + aggregate + IOProc (`TapCapture` trong core), trộn mono, hạ về 16 kHz, báo `SOURCE_GONE` khi tiến trình thoát |
+| Whisper / dịch | `crates/whisper-engine/Cargo.toml`, `crates/translate/Cargo.toml`, `crates/caption/src/gpu.rs` | Whisper feature `metal` trên macOS (Vulkan trên nơi khác); trang Cài đặt hiện "Apple · Metal". CTranslate2: `ruy` + `accelerate` |
+| Icon thanh menu | `crates/app/src/tray_macos.rs` | crate `tray-icon`: chuột trái mở / ẩn cửa sổ, chuột phải mở popup chuyển nhanh. `window_kind.rs` giữ nhánh macOS (luôn nằm trên) |
+| Tên bài / ảnh bìa | `crates/app/src/media.rs` | Không làm: Now Playing chỉ có qua `MediaRemote.framework` (không công khai, macOS 15.4+ chặn app bên thứ ba) và không gắn với tiến trình |
+| CLI | `crates/cli/src/main.rs` | `move` / `default --move-all` trên macOS giữ chạy tới Ctrl+C (route sống theo tiến trình) |
+| Đóng gói | `build-macos.sh`, README "Build trên macOS" | arm64 + x86_64 → `lipo` → `Switch Sound.app` (Info.plist, `NSAudioCaptureUsageDescription` vi / en qua `InfoPlist.strings`, icon `.icns`) → ký ad-hoc → `.dmg` |
+
+Kiểm tra được trên Linux: `cargo check -p switch-sound-core -p switch-sound-cli --target aarch64-apple-darwin --target x86_64-apple-darwin` (trong Docker) qua, cùng test của phần thuần.
+
+### 6.2 Còn phải làm / kiểm tra trên máy Mac
+
+- Build thật bằng `./build-macos.sh` (C++: sherpa-onnx, whisper.cpp + Metal, CTranslate2 + Accelerate; Slint / winit; `tray-icon`).
+  Bản x86_64 trên Apple Silicon build bằng toolchain Rust x86_64 qua Rosetta vì build script của `ct2rs-sys` dò kiến trúc của máy build.
+- Thứ tự luồng vào trong aggregate: code giả định luồng của tap đứng **sau** luồng vào của các thiết bị con. Nếu sai, tiếng phát ra sẽ im lặng → đổi `tap_index` trong `coreaudio_route.rs`.
+- Tai nghe Bluetooth có micro (AirPods): xác nhận không hiện chỉ báo micro và không tụt chất lượng khi chuyển app sang (nhờ tắt luồng vào bằng `IOProcStreamUsage`).
+- Độ trễ thực tế khi chuyển một app (mục tiêu < 45 ms) và khi phát ra hai thiết bị.
+- Quyền "Ghi âm thanh hệ thống": hộp thoại hiện đúng câu tiếng Việt / tiếng Anh; ký ad-hoc nên build lại phải cấp lại quyền.
+- Icon thanh menu: vị trí popup chuyển nhanh dưới thanh menu trên màn hình Retina và nhiều màn hình.
+- Chưa có: âm lượng riêng từng app (làm được bằng hệ số trong IOProc cho app đang được chuyển, chưa nối vào giao diện), dịch các chuỗi "Vulkan" trong giao diện Slint thành "Metal" khi chạy trên Mac.

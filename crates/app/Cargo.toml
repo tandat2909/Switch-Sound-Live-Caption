@@ -41,6 +41,10 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
 ] }
 
+# Icon trên thanh menu của macOS (Linux dùng StatusNotifierItem tự viết trong sni.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = { version = "0.28", default-features = false }
+
 [build-dependencies]
 slint-build = "1"
 

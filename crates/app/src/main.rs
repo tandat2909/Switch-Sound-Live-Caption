@@ -11,8 +11,8 @@
 //! - `worker`: luồng nền watcher + worker.
 //! - `view_model`: dữ liệu lõi -> model Slint, nhóm luồng theo ứng dụng.
 //! - `callbacks`: nối callback của cửa sổ chính.
-//! - `tray`, `tray_popup`, `sni`: icon khay và popup chuyển nhanh (Linux: StatusNotifierItem,
-//!   Windows: crate `tray-icon`).
+//! - `tray`, `tray_popup`, `sni`: icon khay và popup chuyển nhanh (Linux: StatusNotifierItem;
+//!   Windows: crate `tray-icon`; macOS: icon thanh menu qua `tray-icon`, `tray_macos.rs`).
 //! - `captions`: cửa sổ phụ đề và phụ đề nổi.
 //! - `media`: Media Session (MPRIS / SMTC trên Windows) — tên bài, ảnh bìa, nhớ thiết bị theo tab.
 //! - `settings_page`: trang Cài đặt (bộ xử lý, lưu trữ, model AI).
@@ -38,10 +38,13 @@ mod summary_window;
 mod sni;
 #[cfg(target_os = "linux")]
 mod tray;
+#[cfg(target_os = "macos")]
+#[path = "tray_macos.rs"]
+mod tray;
 #[cfg(windows)]
 #[path = "tray_win.rs"]
 mod tray;
-#[cfg(all(not(target_os = "linux"), not(windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 #[path = "tray_stub.rs"]
 mod tray;
 mod tray_popup;

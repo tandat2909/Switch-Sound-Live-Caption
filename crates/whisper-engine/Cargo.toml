@@ -3,7 +3,7 @@ name = "switch-sound-whisper"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Tiến trình nhận dạng Whisper (whisper.cpp, CPU hoặc GPU qua Vulkan) cho phụ đề của Switch Sound"
+description = "Tiến trình nhận dạng Whisper (whisper.cpp, CPU hoặc GPU qua Vulkan / Metal) cho phụ đề của Switch Sound"
 
 # Tiến trình riêng: whisper.cpp (ggml) và sherpa-onnx (onnxruntime) không chạy chung một tiến trình được.
 [[bin]]
@@ -11,6 +11,12 @@ name = "switch-sound-whisper"
 path = "src/main.rs"
 
 [dependencies]
-whisper-rs = { version = "0.16", features = ["vulkan"] }
 serde_json.workspace = true
 switch-sound-core.workspace = true
+
+# GPU: Metal trên macOS (Apple Silicon và Mac Intel), Vulkan trên Linux / Windows.
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+whisper-rs = { version = "0.16", features = ["vulkan"] }
