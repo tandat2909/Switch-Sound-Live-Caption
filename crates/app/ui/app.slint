@@ -1755,6 +1755,8 @@ export component AppWindow inherits Window {
     in property <[string]> ai-models;
     in property <string> ai-message;
     in property <bool> ai-error;
+    // API GPU cho Whisper theo nền tảng: "Vulkan" (Linux, Windows) | "Metal" (macOS)
+    in property <string> gpu-api: "Vulkan";
     // Ngôn ngữ giao diện: "vi" | "en" | "system"
     in property <string> language: "vi";
     in property <[ModelRow]> speech-models;
@@ -2364,11 +2366,11 @@ export component AppWindow inherits Window {
                         if root.settings-tab == 0: SettingsCard {
                             icon: @image-url("icons/cpu.svg");
                             title: @tr("Bộ xử lý");
-                            subtitle: @tr("Whisper chạy được trên GPU mọi hãng qua Vulkan, không cần CUDA. Zipformer và dịch chạy CPU.");
+                            subtitle: @tr("Whisper chạy được trên GPU qua {}, không cần CUDA. Zipformer và dịch chạy CPU.", root.gpu-api);
                             SettingRow {
                                 title: @tr("Chạy nhận dạng bằng");
                                 description: root.compute-device == "gpu" && !root.gpu-available
-                                    ? @tr("Máy chưa có GPU Vulkan dùng được nên đang chạy CPU.")
+                                    ? @tr("Máy chưa có GPU {} dùng được nên đang chạy CPU.", root.gpu-api)
                                     : @tr("Áp dụng cho model Whisper.");
                                 VerticalLayout {
                                     alignment: center;
@@ -2388,8 +2390,8 @@ export component AppWindow inherits Window {
                                                 clicked => { root.set-compute-device("cpu"); }
                                             }
                                             Pill {
-                                                label: @tr("GPU (Vulkan)");
-                                                tooltip: @tr("Chạy Whisper bằng card đồ hoạ qua Vulkan");
+                                                label: @tr("GPU ({})", root.gpu-api);
+                                                tooltip: @tr("Chạy Whisper bằng card đồ hoạ qua {}", root.gpu-api);
                                                 icon: @image-url("icons/monitor.svg");
                                                 active: root.compute-device == "gpu";
                                                 clicked => { root.set-compute-device("gpu"); }

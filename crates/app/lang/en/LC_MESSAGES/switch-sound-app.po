@@ -253,14 +253,14 @@ msgstr "Vietnamese if the system is in Vietnamese, otherwise English"
 msgid "Bộ xử lý"
 msgstr "Processor"
 
-msgid "Whisper chạy được trên GPU mọi hãng qua Vulkan, không cần CUDA. Zipformer và dịch chạy CPU."
-msgstr "Whisper can run on any GPU via Vulkan, no CUDA needed. Zipformer and translation run on the CPU."
+msgid "Whisper chạy được trên GPU qua {}, không cần CUDA. Zipformer và dịch chạy CPU."
+msgstr "Whisper can run on the GPU via {}, no CUDA needed. Zipformer and translation run on the CPU."
 
 msgid "Chạy nhận dạng bằng"
 msgstr "Run recognition on"
 
-msgid "Máy chưa có GPU Vulkan dùng được nên đang chạy CPU."
-msgstr "No usable Vulkan GPU on this computer, using the CPU."
+msgid "Máy chưa có GPU {} dùng được nên đang chạy CPU."
+msgstr "No usable {} GPU on this computer, using the CPU."
 
 msgid "Áp dụng cho model Whisper."
 msgstr "Applies to Whisper models."
@@ -271,11 +271,11 @@ msgstr "CPU"
 msgid "Chạy nhận dạng bằng CPU"
 msgstr "Run recognition on the CPU"
 
-msgid "GPU (Vulkan)"
-msgstr "GPU (Vulkan)"
+msgid "GPU ({})"
+msgstr "GPU ({})"
 
-msgid "Chạy Whisper bằng card đồ hoạ qua Vulkan"
-msgstr "Run Whisper on the graphics card via Vulkan"
+msgid "Chạy Whisper bằng card đồ hoạ qua {}"
+msgstr "Run Whisper on the graphics card via {}"
 
 msgid "Không tìm thấy card đồ hoạ."
 msgstr "No graphics card found."
