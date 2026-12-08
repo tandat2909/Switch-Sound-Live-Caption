@@ -89,18 +89,12 @@ impl Transcript {
     }
 }
 
-/// Thư mục lưu mặc định: ~/Documents/Switch Sound (theo XDG nếu có).
+/// Thư mục lưu mặc định: thư mục Documents của người dùng (Linux: theo XDG user-dirs)
+/// + "Switch Sound".
 pub fn default_save_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let docs = std::fs::read_to_string(home.join(".config/user-dirs.dirs"))
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("XDG_DOCUMENTS_DIR="))
-                .map(|v| v.trim_matches('"').replace("$HOME", &home.to_string_lossy()))
-        })
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join("Documents"));
+    let docs = dirs::document_dir().unwrap_or_else(|| {
+        dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Documents")
+    });
     docs.join("Switch Sound")
 }
 
