@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use switch_sound_core::Backend;
+use switch_sound_core::{AudioBackend, Backend};
 
 use crate::asr::{AsrEvent, Transcriber};
 use crate::capture::{Capture, CaptureEvent, SOURCE_GONE};

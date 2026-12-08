@@ -1,3 +1,5 @@
+//! Backend Linux: giao thức PulseAudio (PulseAudio hoặc PipeWire qua pipewire-pulse).
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -12,14 +14,12 @@ use pulse::operation::{Operation, State as OpState};
 use pulse::proplist::{properties, Proplist};
 use pulse::volume::{ChannelVolumes, Volume};
 
+use super::{AudioBackend, Caps, MAX_VOLUME_PERCENT};
 use crate::error::{Error, Result};
 use crate::model::{Device, DeviceKind, Port, PortKind, Stream};
 
-/// Giới hạn âm lượng tối đa cho phép (phần trăm).
-pub const MAX_VOLUME_PERCENT: u32 = 150;
-
 /// Kết nối đồng bộ tới máy chủ âm thanh (PulseAudio hoặc pipewire-pulse).
-pub struct Backend {
+pub struct PulseBackend {
     // Thứ tự khai báo quyết định thứ tự drop: context phải huỷ trước mainloop.
     context: Context,
     mainloop: Mainloop,
@@ -27,36 +27,7 @@ pub struct Backend {
     dirty: Rc<Cell<bool>>,
 }
 
-impl Backend {
-    pub fn connect(client_name: &str) -> Result<Self> {
-        let mut proplist = Proplist::new().ok_or_else(|| Error::Connect("proplist".into()))?;
-        proplist
-            .set_str(properties::APPLICATION_NAME, client_name)
-            .map_err(|_| Error::Connect("proplist".into()))?;
-
-        let mut mainloop = Mainloop::new().ok_or_else(|| Error::Connect("mainloop".into()))?;
-        let mut context = Context::new_with_proplist(&mainloop, client_name, &proplist)
-            .ok_or_else(|| Error::Connect("context".into()))?;
-        context
-            .connect(None, ContextFlags::NOFLAGS, None)
-            .map_err(|e| Error::Connect(e.to_string().unwrap_or_default()))?;
-
-        loop {
-            iterate(&mut mainloop, true)?;
-            match context.get_state() {
-                ContextState::Ready => break,
-                ContextState::Failed | ContextState::Terminated => {
-                    return Err(Error::Connect(
-                        context.errno().to_string().unwrap_or_else(|| "không rõ".into()),
-                    ));
-                }
-                _ => {}
-            }
-        }
-
-        Ok(Self { context, mainloop, dirty: Rc::new(Cell::new(false)) })
-    }
-
+impl PulseBackend {
     fn wait<T: ?Sized>(&mut self, op: Operation<T>) -> Result<()> {
         loop {
             match op.get_state() {
@@ -66,8 +37,44 @@ impl Backend {
             }
         }
     }
+}
 
-    pub fn default_device_name(&mut self) -> Result<Option<String>> {
+impl AudioBackend for PulseBackend {
+    fn connect(client_name: &str) -> Result<Self> {
+        let mut proplist = Proplist::new().ok_or_else(|| Error::Connect("proplist".into()))?;
+        proplist
+            .set_str(properties::APPLICATION_NAME, client_name)
+            .map_err(|_| Error::Connect("proplist".into()))?;
+
+        let mainloop = Mainloop::new().ok_or_else(|| Error::Connect("mainloop".into()))?;
+        let mut context = Context::new_with_proplist(&mainloop, client_name, &proplist)
+            .ok_or_else(|| Error::Connect("context".into()))?;
+        context
+            .connect(None, ContextFlags::NOFLAGS, None)
+            .map_err(|e| Error::Connect(e.to_string().unwrap_or_default()))?;
+
+        // `Self` tạo ngay để `Drop` luôn ngắt kết nối, kể cả khi bắt tay lỗi giữa chừng.
+        let mut be = Self { context, mainloop, dirty: Rc::new(Cell::new(false)) };
+        loop {
+            iterate(&mut be.mainloop, true)?;
+            match be.context.get_state() {
+                ContextState::Ready => break,
+                ContextState::Failed | ContextState::Terminated => {
+                    return Err(Error::Connect(
+                        be.context.errno().to_string().unwrap_or_else(|| "không rõ".into()),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        Ok(be)
+    }
+
+    fn capabilities(&self) -> Caps {
+        Caps::ALL
+    }
+
+    fn default_device_name(&mut self) -> Result<Option<String>> {
         let out = Rc::new(RefCell::new(None));
         let o = out.clone();
         let op = self.context.introspect().get_server_info(move |info| {
@@ -78,7 +85,7 @@ impl Backend {
         Ok(v)
     }
 
-    pub fn devices(&mut self) -> Result<Vec<Device>> {
+    fn devices(&mut self) -> Result<Vec<Device>> {
         let default = self.default_device_name()?;
         let out = Rc::new(RefCell::new(Vec::new()));
         let failed = Rc::new(Cell::new(false));
@@ -105,7 +112,7 @@ impl Backend {
         Ok(v)
     }
 
-    pub fn streams(&mut self) -> Result<Vec<Stream>> {
+    fn streams(&mut self) -> Result<Vec<Stream>> {
         let out = Rc::new(RefCell::new(Vec::new()));
         let failed = Rc::new(Cell::new(false));
         let (o, f) = (out.clone(), failed.clone());
@@ -132,7 +139,7 @@ impl Backend {
     }
 
     /// Chuyển một luồng sang thiết bị phát khác.
-    pub fn move_stream(&mut self, stream: u32, device: u32) -> Result<()> {
+    fn move_stream(&mut self, stream: u32, device: u32) -> Result<()> {
         let ok = Rc::new(Cell::new(false));
         let k = ok.clone();
         let op = self.context.introspect().move_sink_input_by_index(
@@ -145,7 +152,7 @@ impl Backend {
     }
 
     /// Đặt thiết bị phát mặc định (cho các ứng dụng không có quy tắc riêng).
-    pub fn set_default_device(&mut self, name: &str) -> Result<()> {
+    fn set_default_device(&mut self, name: &str) -> Result<()> {
         let ok = Rc::new(Cell::new(false));
         let k = ok.clone();
         let op = self.context.set_default_sink(name, move |success| k.set(success));
@@ -153,7 +160,7 @@ impl Backend {
         check(ok.get(), || format!("đặt thiết bị mặc định '{name}'"))
     }
 
-    pub fn set_stream_volume(&mut self, stream: &Stream, percent: u32) -> Result<()> {
+    fn set_stream_volume(&mut self, stream: &Stream, percent: u32) -> Result<()> {
         let mut cv = ChannelVolumes::default();
         cv.set(stream.channels.max(1), percent_to_volume(percent));
         let ok = Rc::new(Cell::new(false));
@@ -168,7 +175,7 @@ impl Backend {
     }
 
     /// Danh sách module đang nạp: (index, tham số).
-    pub fn modules(&mut self) -> Result<Vec<(u32, String)>> {
+    fn modules(&mut self) -> Result<Vec<(u32, String)>> {
         let out = Rc::new(RefCell::new(Vec::new()));
         let o = out.clone();
         let op = self.context.introspect().get_module_info_list(move |r| {
@@ -182,7 +189,7 @@ impl Backend {
         Ok(v)
     }
 
-    pub fn load_module(&mut self, name: &str, args: &str) -> Result<u32> {
+    fn load_module(&mut self, name: &str, args: &str) -> Result<u32> {
         let idx = Rc::new(Cell::new(pulse::def::INVALID_INDEX));
         let k = idx.clone();
         let op = self.context.introspect().load_module(name, args, move |i| k.set(i));
@@ -194,7 +201,7 @@ impl Backend {
         Ok(i)
     }
 
-    pub fn unload_module(&mut self, index: u32) -> Result<()> {
+    fn unload_module(&mut self, index: u32) -> Result<()> {
         let ok = Rc::new(Cell::new(false));
         let k = ok.clone();
         let op = self.context.introspect().unload_module(index, move |s| k.set(s));
@@ -202,7 +209,7 @@ impl Backend {
         check(ok.get(), || format!("gỡ module #{index}"))
     }
 
-    pub fn set_device_volume(&mut self, device: &Device, percent: u32) -> Result<()> {
+    fn set_device_volume(&mut self, device: &Device, percent: u32) -> Result<()> {
         let mut cv = ChannelVolumes::default();
         cv.set(device.channels.max(1), percent_to_volume(percent));
         let ok = Rc::new(Cell::new(false));
@@ -216,7 +223,7 @@ impl Backend {
         check(ok.get(), || format!("đặt âm lượng thiết bị #{}", device.index))
     }
 
-    pub fn set_device_mute(&mut self, device: u32, mute: bool) -> Result<()> {
+    fn set_device_mute(&mut self, device: u32, mute: bool) -> Result<()> {
         let ok = Rc::new(Cell::new(false));
         let k = ok.clone();
         let op = self.context.introspect().set_sink_mute_by_index(
@@ -229,7 +236,7 @@ impl Backend {
     }
 
     /// Đổi cổng của thiết bị (VD: loa trong <-> jack tai nghe).
-    pub fn set_device_port(&mut self, device: u32, port: &str) -> Result<()> {
+    fn set_device_port(&mut self, device: u32, port: &str) -> Result<()> {
         let ok = Rc::new(Cell::new(false));
         let k = ok.clone();
         let op = self.context.introspect().set_sink_port_by_index(
@@ -242,7 +249,7 @@ impl Backend {
     }
 
     /// Đăng ký nhận sự kiện thay đổi thiết bị / luồng / cổng.
-    pub fn subscribe(&mut self) -> Result<()> {
+    fn subscribe(&mut self) -> Result<()> {
         let d = self.dirty.clone();
         self.context
             .set_subscribe_callback(Some(Box::new(move |_fac, _op, _idx| d.set(true))));
@@ -259,7 +266,7 @@ impl Backend {
 
     /// Chặn cho tới khi có thay đổi (cần gọi `subscribe` trước).
     /// Gom các sự kiện đến dồn dập thành một lần.
-    pub fn wait_for_change(&mut self) -> Result<()> {
+    fn wait_for_change(&mut self) -> Result<()> {
         while !self.dirty.get() {
             iterate(&mut self.mainloop, true)?;
         }
@@ -276,7 +283,7 @@ impl Backend {
         Ok(())
     }
 
-    pub fn set_stream_mute(&mut self, stream: u32, mute: bool) -> Result<()> {
+    fn set_stream_mute(&mut self, stream: u32, mute: bool) -> Result<()> {
         let ok = Rc::new(Cell::new(false));
         let k = ok.clone();
         let op = self.context.introspect().set_sink_input_mute(
@@ -289,7 +296,7 @@ impl Backend {
     }
 }
 
-impl Drop for Backend {
+impl Drop for PulseBackend {
     fn drop(&mut self) {
         self.context.disconnect();
     }
