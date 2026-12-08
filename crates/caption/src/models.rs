@@ -47,6 +47,8 @@ pub enum Engine {
     /// chữ tạm được nhận dạng lại theo đoạn đang nói, chốt khi hết câu.
     #[serde(rename = "zipformer-offline")]
     ZipformerOffline,
+    /// Nhận dạng qua AI API (OpenAI / Groq…): mục ảo, chỉ có khi đã chọn nhà cung cấp trong Cài đặt > AI API.
+    Api,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -233,6 +235,17 @@ pub fn save_custom(c: &Custom) -> std::io::Result<()> {
 pub fn speech_models() -> Vec<SpeechEntry> {
     let mut v = builtin_speech();
     v.extend(load_custom().speech);
+    if let Some(r) = crate::ai_bridge::get().stt {
+        v.push(SpeechEntry {
+            id: crate::ai_bridge::API_MODEL_ID.into(),
+            label: format!("AI API · {}", r.name),
+            engine: Engine::Api,
+            langs: "auto".into(),
+            source: Source::Local { path: String::new() },
+            size_mb: 0,
+            builtin: true,
+        });
+    }
     v
 }
 
@@ -318,6 +331,7 @@ impl SpeechEntry {
         match self.engine {
             Engine::Zipformer | Engine::ZipformerOffline => is_speech_dir(&self.path()),
             Engine::Whisper => self.whisper_file().is_some(),
+            Engine::Api => crate::ai_bridge::get().stt.is_some(),
         }
     }
 

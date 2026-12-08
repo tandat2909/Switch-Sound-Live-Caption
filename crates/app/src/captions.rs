@@ -46,6 +46,24 @@ thread_local! {
     static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
 }
 
+/// Chép chữ vào clipboard (giữ clipboard sống vì trên X11 nội dung do chính tiến trình phục vụ).
+pub fn copy_text(text: String) -> bool {
+    CLIPBOARD.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.is_none() {
+            *c = arboard::Clipboard::new().ok();
+        }
+        c.as_mut().map(|c| c.set_text(text).is_ok()).unwrap_or(false)
+    })
+}
+
+/// Tên nguồn và bản ghi phụ đề hiện tại của luồng (nếu cửa sổ phụ đề đang mở).
+pub fn transcript_of(stream: u32) -> Option<(String, switch_sound_caption::transcript::Transcript)> {
+    OPEN.with(|o| {
+        o.borrow().get(&stream).map(|e| (e.window.get_source_name().to_string(), e.session.transcript()))
+    })
+}
+
 fn translate_options() -> Vec<SharedString> {
     std::iter::once(SharedString::from(t!("Không dịch")))
         .chain(TRANSLATE_TARGETS.iter().map(|(_, n)| SharedString::from(*n)))
@@ -167,6 +185,7 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
         c.caption_translate = code;
         let _ = c.save();
     });
+    window.on_summarize(move || crate::summary_window::open(stream));
     window.on_copy_all(move || {
         with(stream, |e| {
             let text = e.session.transcript().to_text();

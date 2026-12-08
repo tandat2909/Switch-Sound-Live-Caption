@@ -80,6 +80,7 @@ fn speech_row(m: &SpeechEntry) -> ModelRow {
         Engine::Zipformer => ("Zipformer".to_string(), "CPU"),
         Engine::Whisper => ("Whisper".to_string(), "CPU · GPU"),
         Engine::ZipformerOffline => (t!("Zipformer · theo câu"), "CPU"),
+        Engine::Api => ("AI API".to_string(), "Cloud"),
     };
     ModelRow {
         id: m.id.as_str().into(),
@@ -236,7 +237,9 @@ fn home() -> PathBuf {
 
 /// Vẽ lại danh sách model, bộ xử lý và thư mục lưu trữ.
 pub fn refresh(ui: &AppWindow, config: &SharedConfig) {
-    let speech: Vec<ModelRow> = catalog::speech_models().iter().map(speech_row).collect();
+    // Mục "AI API" ảo được quản lý ở tab AI API, không hiện trong danh sách model trên máy.
+    let speech: Vec<ModelRow> =
+        catalog::speech_models().iter().filter(|m| m.engine != Engine::Api).map(speech_row).collect();
     let tr: Vec<ModelRow> = catalog::translation_models().iter().map(translate_row).collect();
     ui.set_speech_installed(speech.iter().filter(|m| m.installed).count().to_string().into());
     ui.set_translate_installed(tr.iter().filter(|m| m.installed).count().to_string().into());
@@ -517,7 +520,7 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
                         Engine::Zipformer | Engine::ZipformerOffline => {
                             t!("Thư mục phải có tokens.txt và encoder/decoder/joiner *.onnx")
                         }
-                        Engine::Whisper => t!("Cần file ggml .bin của Whisper (hoặc thư mục chứa nó)"),
+                        Engine::Whisper | Engine::Api => t!("Cần file ggml .bin của Whisper (hoặc thư mục chứa nó)"),
                     });
                 }
             }

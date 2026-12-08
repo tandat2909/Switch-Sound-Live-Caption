@@ -21,12 +21,15 @@ use std::sync::{Arc, Mutex};
 
 use switch_sound_core::Config;
 
+mod ai_keys;
+mod ai_page;
 mod callbacks;
 mod captions;
 mod commands;
 mod i18n;
 mod media;
 mod settings_page;
+mod summary_window;
 #[cfg(target_os = "linux")]
 mod sni;
 #[cfg(target_os = "linux")]
@@ -52,6 +55,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let config: SharedConfig = Arc::new(Mutex::new(Config::load()));
     switch_sound_caption::models::migrate_old_layout();
     settings_page::setup(&ui, config.clone());
+    ai_page::setup(&ui, config.clone());
+    summary_window::init(config.clone());
     ui.set_fallback(config.lock().unwrap().fallback_to_speaker);
 
     let (tx, rx) = mpsc::channel::<Cmd>();
