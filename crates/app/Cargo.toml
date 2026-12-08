@@ -72,3 +72,10 @@ assets = [
     ["ui/icons/logo-128.png", "usr/share/icons/hicolor/128x128/apps/switch-sound.png", "644"],
     ["ui/fonts/OFL.txt", "usr/share/doc/switch-sound/OFL-BeVietnamPro.txt", "644"],
 ]
+
+# Bản .deb từ binary portable (./build-portable.sh): cargo deb --variant portable.
+# Ghi tay Depends vì dpkg-shlibdeps trên Debian 12 đòi libc6 >= 2.34 (libpthread/libdl gộp vào
+# libc từ 2.34) dù binary chỉ cần glibc 2.28; như vậy cài được trên Ubuntu 20.04, Debian 10/11.
+[package.metadata.deb.variants.portable]
+name = "switch-sound"
+depends = "libc6 (>= 2.28), libstdc++6 (>= 8), libgcc-s1 | libgcc1, libpulse0, libfontconfig1, libvulkan1, libdbus-1-3, libegl1, libgl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1"

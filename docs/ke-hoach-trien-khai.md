@@ -76,7 +76,7 @@ trait MediaInfo { fn sessions(&self) -> Vec<MediaSession>; }                    
 
 | Nền tảng | Build ở đâu | Gói | Lưu ý |
 |---|---|---|---|
-| Linux | Docker, hạ base image xuống **glibc 2.28** (manylinux_2_28 / AlmaLinux 8) để chạy nhiều distro | `.deb`, `.rpm`, **AppImage**, Flatpak (sau, cần `--socket=pulseaudio`) | Arch: AUR từ AppImage. Wayland không cho tự đặt vị trí cửa sổ nên phụ đề nổi và popup khay chạy qua XWayland |
+| Linux | Docker, hạ base image xuống **glibc 2.28** (manylinux_2_28 / AlmaLinux 8) để chạy nhiều distro | `.deb`, `.rpm`, **AppImage**, `.tar.gz` (đã có: `./build-portable.sh`); Flatpak (sau, cần `--socket=pulseaudio`) | Arch: AUR từ AppImage. Wayland không cho tự đặt vị trí cửa sổ nên phụ đề nổi và popup khay chạy qua XWayland |
 | Windows | **Build tay trên máy Windows** (MSVC) bằng `build-windows.ps1`. Không cross-compile từ Linux vì thư viện C++ (sherpa, whisper, ct2) khó build chéo | `.zip` + trình cài đặt NSIS (`packaging/windows/switch-sound.nsi`, `makensis`) | Không ký số thì SmartScreen cảnh báo |
 | macOS | **trên máy Mac**: `build-macos.sh` build arm64 + x86_64, ghép `lipo` thành universal, tạo `.app` và `.dmg` | `.dmg` | Cần `NSAudioCaptureUsageDescription`. Muốn mở không bị chặn: ký và notarize bằng Apple Developer ID (99 USD/năm) |
 
@@ -216,7 +216,7 @@ Tóm tắt không dừng ở một đoạn văn, mà ra **checklist hoặc đề
 |---|---|---|
 | 0 | Tách interface theo nền tảng (`AudioBackend`, `StreamCapture`, `MediaInfo`); bỏ phụ thuộc X11, zenity, fc-list, xdg-open; tray sang `tray-icon` | 1 tuần |
 | 0.5 | **Đa ngôn ngữ**: hạ tầng `@tr` / `t!()`, chuyển khoảng 330 chuỗi, chọn ngôn ngữ, bản tiếng Anh, kiểm tra bố cục | 4–5 ngày |
-| 1 | Linux nhiều distro: glibc 2.28, AppImage, `.rpm`; script build tay cho từng nền tảng | 3–4 ngày |
+| 1 | Linux nhiều distro: glibc 2.28, AppImage, `.rpm`; script build tay cho từng nền tảng — **đã làm phần Linux** (`build-portable.sh`, `docker/Dockerfile.portable`) | 3–4 ngày |
 | 2 | **AI API**: interface, 4 adapter, tab cài đặt, keychain, dịch phụ đề bằng LLM (streaming) | 1–1,5 tuần |
 | 3 | AI nhận dạng giọng nói: theo câu, rồi realtime | 1 tuần |
 | 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` | 1 tuần |

@@ -20,7 +20,11 @@ và **làm phụ đề trực tiếp chạy hoàn toàn trên máy** (nhận d�
 ## Yêu cầu
 
 - Linux x86_64 dùng PipeWire (pipewire-pulse) hoặc PulseAudio.
-- Đã thử trên Linux Mint 22.3 (Cinnamon); gói `.deb` cài được trên Ubuntu 22.04+, Linux Mint 21+, Debian 12+.
+- Đã thử trên Linux Mint 22.3 (Cinnamon).
+- Bản build portable (`./build-portable.sh`, glibc 2.28) chạy trên Ubuntu 20.04+, Linux Mint 20+, Debian 10+,
+  Fedora, RHEL / AlmaLinux / Rocky 8+, openSUSE Leap 15.x / Tumbleweed, Arch.
+  Bản `./build-deb.sh` (Debian 12, glibc 2.36) chỉ chạy trên Ubuntu 22.04+, Linux Mint 21+, Debian 12+.
+- Whisper chạy GPU cần driver Vulkan của máy (`mesa-vulkan-drivers` hoặc driver NVIDIA); không có thì chạy CPU.
 - Windows 10 2004+ / Windows 11 x64 (thử nghiệm, xem [Build trên Windows](#build-trên-windows)).
 
 ## Build (trong Docker, máy không cần cài Rust)
@@ -30,6 +34,27 @@ và **làm phụ đề trực tiếp chạy hoàn toàn trên máy** (nhận d�
 ./build.sh test            # chạy test
 ./build-deb.sh             # đóng gói dist/switch-sound_<version>_amd64.deb
 ```
+
+### Bản chạy trên nhiều distro (glibc 2.28)
+
+```bash
+./build-portable.sh            # build trong AlmaLinux 8 (manylinux_2_28), kiểm tra glibc, đóng gói tất cả
+./build-portable.sh build      # chỉ build + in phiên bản GLIBC / GLIBCXX cao nhất mỗi binary cần
+./build-portable.sh package    # chỉ đóng gói lại từ lần build trước
+```
+
+Kết quả ở `dist/`:
+
+| File | Dùng cho |
+|---|---|
+| `switch-sound-<version>-x86_64.AppImage` | mọi distro, không cần cài (Arch: dùng file này) |
+| `switch-sound-<version>-1.x86_64.rpm` | Fedora, RHEL / AlmaLinux / Rocky 8+, openSUSE |
+| `switch-sound_<version>-1_amd64.deb` | Ubuntu, Linux Mint, Debian |
+| `switch-sound-<version>-linux-x86_64.tar.gz` | cài cho riêng người dùng bằng `install.sh` |
+
+- Build ở `.cache/target-portable`, không đụng `./target`. Mặc định biên dịch 4 luồng (`JOBS=8 ./build-portable.sh` để đổi).
+- Lần đầu mất thêm khoảng 15 phút để dựng image (build `glslc` từ mã nguồn vì AlmaLinux 8 không có sẵn).
+- Gói không kèm thư viện âm thanh, đồ hoạ, Vulkan: dùng của máy (PulseAudio/PipeWire, Mesa, driver GPU).
 
 ## Build trên Windows
 
@@ -78,8 +103,18 @@ Giới hạn đã biết trên Windows:
 ## Cài
 
 ```bash
-sudo apt install ./dist/switch-sound_*_amd64.deb
-# hoặc cài cho riêng người dùng hiện tại (không cần sudo):
+sudo apt install ./dist/switch-sound_*_amd64.deb         # Ubuntu, Mint, Debian
+sudo dnf install ./dist/switch-sound-*.x86_64.rpm        # Fedora, RHEL / Alma / Rocky
+sudo zypper install ./dist/switch-sound-*.x86_64.rpm     # openSUSE
+
+# AppImage: không cần cài
+chmod +x switch-sound-*-x86_64.AppImage
+./switch-sound-*-x86_64.AppImage              # mở giao diện
+./switch-sound-*-x86_64.AppImage cli list     # công cụ dòng lệnh
+# Máy không có FUSE (fusermount): thêm --appimage-extract-and-run
+
+# Cài cho riêng người dùng hiện tại (không cần sudo), trong thư mục mã nguồn đã build
+# hoặc thư mục giải nén từ switch-sound-<version>-linux-x86_64.tar.gz:
 ./install.sh --autostart
 ```
 

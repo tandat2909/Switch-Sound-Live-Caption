@@ -1,0 +1,16 @@
+#!/bin/sh
+# Điểm vào của AppImage.
+#   ./Switch_Sound.AppImage              mở giao diện (switch-sound-gui)
+#   ./Switch_Sound.AppImage --hidden     mở ẩn xuống khay
+#   ./Switch_Sound.AppImage cli list     chạy công cụ dòng lệnh switch-sound
+# Bốn binary nằm chung usr/bin nên app tìm thấy switch-sound-translate / switch-sound-whisper
+# ngay cạnh file chạy chính, như khi cài bằng .deb / .rpm.
+HERE="$(dirname "$(readlink -f "$0")")"
+case "${1:-}" in
+  cli) shift; exec "$HERE/usr/bin/switch-sound" "$@" ;;
+esac
+# Symlink tên "switch-sound" trỏ vào AppImage thì chạy CLI.
+case "$(basename "${ARGV0:-$0}")" in
+  switch-sound) exec "$HERE/usr/bin/switch-sound" "$@" ;;
+esac
+exec "$HERE/usr/bin/switch-sound-gui" "$@"
