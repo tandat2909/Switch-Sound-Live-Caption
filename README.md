@@ -93,7 +93,15 @@ Bản Windows (thử nghiệm) build tay trên máy Windows 10 2004+ / Windows 1
 Giới hạn đã biết trên Windows:
 
 - **Chưa ký số**: lần đầu chạy, SmartScreen cảnh báo → "Thông tin thêm" → "Vẫn chạy".
-- **Chưa phát một luồng ra nhiều thiết bị** (cần thu lại rồi phát lại, trễ 20–50 ms; chưa làm). Chọn một thiết bị thì chuyển thẳng.
+- **Phát một ứng dụng ra nhiều thiết bị** (thử nghiệm): Switch Sound thu ứng dụng (process loopback) rồi phát lại ra
+  từng thiết bị, chậm khoảng 20–50 ms. Chọn một thiết bị thì chuyển thẳng, không trễ.
+  - Có **VB-Cable** (vb-audio.com/Cable): bản gốc được đưa vào "CABLE Input" (không ra loa), mọi thiết bị chọn đều phát
+    bản sao nên khớp nhau. Voicemeeter: chỉ dùng khi đặt `SWITCH_SOUND_PARK_DEVICE=<một phần tên>` (VD `voicemeeter aux`)
+    và đã tắt đường từ đầu vào đó ra loa.
+  - Không có: bản gốc phát thẳng ra thiết bị đầu tiên, các thiết bị còn lại chậm hơn chút (hai loa cùng phòng nghe hơi vọng).
+  - Switch Sound bị tắt đột ngột (kill / crash) khi đang dùng VB-Cable: ứng dụng vẫn phát vào VB-Cable (Windows nhớ thiết bị
+    riêng của app). Chọn lại thiết bị trong Switch Sound hoặc Cài đặt > Âm thanh > Volume mixer.
+  - Chưa chỉnh âm lượng / tắt tiếng cho cả nhóm thiết bị (chỉnh từng thiết bị).
 - Chuyển thiết bị cho từng app và đặt thiết bị mặc định dùng **API không công khai** của Windows
   (`IAudioPolicyConfigFactory`, `IPolicyConfig`, như EarTrumpet / SoundSwitch). Bản Windows sau có thể đổi,
   khi đó thao tác báo lỗi chứ không hỏng gì. App tự chọn thiết bị trong cài đặt riêng của nó thì không đổi theo.

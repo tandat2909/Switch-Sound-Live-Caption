@@ -17,7 +17,14 @@
 //! - Sự kiện: hỏi lại trạng thái mỗi 500 ms và so sánh (không dùng `IMMNotificationClient`
 //!   để khỏi phải viết đối tượng COM gọi ngược từ luồng khác).
 //!
-//! Không có trên Windows: sink gộp (phát ra nhiều thiết bị), trạng thái jack, đổi cổng.
+//! - Nhiều thiết bị: `routing::ensure_combo` gọi `load_module("module-combine-sink", ..)`;
+//!   backend này giả lập module đó bằng một "thiết bị gộp" ảo (index từ [`COMBO_INDEX_BASE`],
+//!   như backend macOS). Chuyển luồng vào thiết bị gộp = thu ứng dụng bằng process loopback rồi
+//!   phát lại ra từng thiết bị, bản gốc chuyển sang nơi đỗ (VB-Cable) — xem
+//!   [`super::wasapi_route`]. Route sống trong tiến trình đang chạy; tiến trình thoát thì ứng
+//!   dụng về lại thiết bị cũ.
+//!
+//! Không có trên Windows: trạng thái jack, đổi cổng.
 //! Thu âm từng ứng dụng cho phụ đề nằm ở `switch-sound-caption` (process loopback).
 
 use std::ffi::c_void;
@@ -43,10 +50,13 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::System::WinRT::RoGetActivationFactory;
 
+use super::coreaudio_util::{ComboArgs, COMBO_INDEX_BASE};
+use super::wasapi_mix::{self as mix, EndpointInfo};
+use super::wasapi_route::Route;
 use super::wasapi_util::{self as util, IdMap, SessionRef};
 use super::{AudioBackend, Caps};
 use crate::error::{Error, Result};
-use crate::model::{Device, Port, PortKind, Stream};
+use crate::model::{Device, DeviceKind, Port, PortKind, Stream};
 
 /// Khoảng hỏi lại trạng thái khi chờ thay đổi.
 const POLL: Duration = Duration::from_millis(500);
@@ -54,22 +64,62 @@ const POLL: Duration = Duration::from_millis(500);
 const KEEP_IDS: Duration = Duration::from_secs(30 * 60);
 /// Tên cổng giả cho endpoint tai nghe cắm dây (để giao diện hiện "Tai nghe dây").
 const HEADPHONE_PORT: &str = "headphones";
+/// Luồng đang phát ra nhiều thiết bị mà vắng khỏi danh sách quá ngần này (ứng dụng đã tắt) thì gỡ route.
+const ROUTE_GRACE: Duration = Duration::from_secs(5);
+/// Biến môi trường chỉ định nơi đỗ bản gốc (id endpoint hoặc một phần tên), xem [`mix::pick_park`].
+const PARK_ENV: &str = "SWITCH_SOUND_PARK_DEVICE";
+
+/// Thiết bị gộp ảo (giả lập `module-combine-sink`).
+struct Combo {
+    index: u32,
+    name: String,
+    description: String,
+    /// Id endpoint các thiết bị thành viên.
+    members: Vec<String>,
+}
 
 /// Bảng index dùng chung cho mọi kết nối backend trong tiến trình (watcher, worker,
-/// phụ đề... mỗi luồng một kết nối nhưng phải hiểu cùng một index).
+/// phụ đề... mỗi luồng một kết nối nhưng phải hiểu cùng một index), cùng các thiết bị gộp
+/// và route đang chạy.
 struct Registry {
     devices: IdMap,
     streams: IdMap,
+    combos: Vec<Combo>,
+    next_combo: u32,
+    routes: Vec<Route>,
+    /// Số kết nối backend đang mở; kết nối cuối đóng thì gỡ mọi route.
+    users: usize,
+}
+
+impl Registry {
+    fn take_route(&mut self, stream: u32) -> Option<Route> {
+        let i = self.routes.iter().position(|r| r.stream == stream)?;
+        Some(self.routes.swap_remove(i))
+    }
+
+    /// (index luồng, index thiết bị gộp) của các luồng đang phát ra nhiều thiết bị.
+    fn routed(&self) -> Vec<(u32, u32)> {
+        self.routes.iter().map(|r| (r.stream, r.device_index)).collect()
+    }
 }
 
 fn registry() -> std::sync::MutexGuard<'static, Registry> {
     static R: OnceLock<Mutex<Registry>> = OnceLock::new();
-    R.get_or_init(|| Mutex::new(Registry { devices: IdMap::new(), streams: IdMap::new() }))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    R.get_or_init(|| {
+        Mutex::new(Registry {
+            devices: IdMap::new(),
+            streams: IdMap::new(),
+            combos: Vec::new(),
+            next_combo: 0,
+            routes: Vec::new(),
+            users: 0,
+        })
+    })
+    .lock()
+    .unwrap_or_else(|e| e.into_inner())
 }
 
-fn win_err(what: &str, e: windows::core::Error) -> Error {
+pub(super) fn win_err(what: &str, e: windows::core::Error) -> Error {
     Error::Failed(format!("{what}: {e}"))
 }
 
@@ -78,14 +128,14 @@ fn win_err(what: &str, e: windows::core::Error) -> Error {
 /// Luồng đã là STA (VD: luồng giao diện của winit gọi `OleInitialize`) thì
 /// `CoInitializeEx` trả về `RPC_E_CHANGED_MODE`: COM vẫn dùng được, chỉ không được gọi
 /// `CoUninitialize` tương ứng.
-struct ComGuard {
+pub(super) struct ComGuard {
     uninit: bool,
     /// COM gắn với luồng: không cho chuyển sang luồng khác.
     _not_send: PhantomData<*const ()>,
 }
 
 impl ComGuard {
-    fn init() -> Result<Self> {
+    pub(super) fn init() -> Result<Self> {
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if hr.is_ok() {
             Ok(Self { uninit: true, _not_send: PhantomData })
@@ -195,7 +245,7 @@ mod ffi {
                 fn remove_ChatContextChanged(&self) -> HRESULT;
                 /// `device_id`: HSTRING (đường dẫn giao diện thiết bị), null = bỏ thiết bị riêng.
                 pub fn SetPersistedDefaultAudioEndpoint(&self, pid: u32, flow: EDataFlow, role: ERole, device_id: *mut c_void) -> HRESULT;
-                fn GetPersistedDefaultAudioEndpoint(&self, pid: u32, flow: EDataFlow, role: ERole, device_id: *mut *mut c_void) -> HRESULT;
+                pub fn GetPersistedDefaultAudioEndpoint(&self, pid: u32, flow: EDataFlow, role: ERole, device_id: *mut *mut c_void) -> HRESULT;
                 fn ClearAllPersistedApplicationDefaultEndpoints(&self) -> HRESULT;
             }
         };
@@ -210,13 +260,13 @@ mod ffi {
 /// Tên lớp WinRT nội bộ cấp `IAudioPolicyConfigFactory`.
 const AUDIO_POLICY_CONFIG: &str = "Windows.Media.Internal.AudioPolicyConfig";
 
-enum PolicyFactory {
+pub(super) enum PolicyFactory {
     Current(ffi::IAudioPolicyConfigFactory),
     Legacy(ffi::IAudioPolicyConfigFactoryLegacy),
 }
 
 impl PolicyFactory {
-    fn get() -> Result<Self> {
+    pub(super) fn get() -> Result<Self> {
         let class = HSTRING::from(AUDIO_POLICY_CONFIG);
         unsafe {
             if let Ok(f) = RoGetActivationFactory::<ffi::IAudioPolicyConfigFactory>(&class) {
@@ -231,10 +281,37 @@ impl PolicyFactory {
     }
 
     /// Đặt thiết bị phát riêng cho tiến trình `pid` (vai trò console + multimedia).
-    fn set(&self, pid: u32, device_interface_path: &str) -> Result<()> {
+    pub(super) fn set(&self, pid: u32, device_interface_path: &str) -> Result<()> {
         let id = HSTRING::from(device_interface_path);
         // HSTRING là một con trỏ: truyền giá trị thô, `id` vẫn giữ quyền sở hữu và tự giải phóng.
         let raw: *mut c_void = unsafe { std::mem::transmute_copy(&id) };
+        self.set_raw(pid, raw)
+    }
+
+    /// Bỏ thiết bị riêng của tiến trình `pid` (về theo thiết bị mặc định).
+    pub(super) fn clear(&self, pid: u32) -> Result<()> {
+        self.set_raw(pid, std::ptr::null_mut())
+    }
+
+    /// Thiết bị riêng đang đặt cho tiến trình `pid` (đường dẫn giao diện), `None` = theo mặc định.
+    pub(super) fn persisted(&self, pid: u32) -> Result<Option<String>> {
+        let mut raw: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe {
+            match self {
+                Self::Current(f) => f.GetPersistedDefaultAudioEndpoint(pid, eRender, eConsole, &mut raw),
+                Self::Legacy(f) => f.GetPersistedDefaultAudioEndpoint(pid, eRender, eConsole, &mut raw),
+            }
+        };
+        hr.ok().map_err(|e| win_err("GetPersistedDefaultAudioEndpoint", e))?;
+        if raw.is_null() {
+            return Ok(None);
+        }
+        // Nhận quyền sở hữu HSTRING do hàm cấp, giải phóng khi `h` drop.
+        let h: HSTRING = unsafe { std::mem::transmute::<*mut c_void, HSTRING>(raw) };
+        Ok(Some(h.to_string()).filter(|s| !s.is_empty()))
+    }
+
+    fn set_raw(&self, pid: u32, raw: *mut c_void) -> Result<()> {
         for role in [eConsole, eMultimedia] {
             let hr = unsafe {
                 match self {
@@ -349,11 +426,15 @@ impl WasapiBackend {
                         continue;
                     };
                     let Ok(volume) = ctl.cast::<ISimpleAudioVolume>() else { continue };
+                    // Phiên gồm nhiều tiến trình: AUDCLNT_S_NO_SINGLE_PROCESS, pid không dùng được.
+                    let pid = ctl2.GetProcessId().unwrap_or(0);
+                    if pid == std::process::id() {
+                        continue; // bản sao do chính Switch Sound phát (wasapi_route)
+                    }
                     out.push(Session {
                         endpoint: ep.index,
                         instance,
-                        // Phiên gồm nhiều tiến trình: AUDCLNT_S_NO_SINGLE_PROCESS, pid không dùng được.
-                        pid: ctl2.GetProcessId().unwrap_or(0),
+                        pid,
                         display: ctl2.GetDisplayName().map(|p| take_pwstr(p)).unwrap_or_default(),
                         active: state == AudioSessionStateActive,
                         volume,
@@ -383,9 +464,24 @@ impl WasapiBackend {
         let groups = util::group_sessions(&refs);
         let now = Instant::now();
         let mut reg = registry();
-        let stream_index = groups.iter().map(|g| reg.streams.index_of(&g.key, now)).collect();
+        let stream_index: Vec<u32> = groups.iter().map(|g| reg.streams.index_of(&g.key, now)).collect();
         reg.streams.prune(KEEP_IDS, now);
+        // Gỡ route của ứng dụng đã tắt (vắng quá ROUTE_GRACE) hoặc đã dừng (mất hết thiết bị...).
+        let mut dead = Vec::new();
+        let mut i = 0;
+        while i < reg.routes.len() {
+            let r = &mut reg.routes[i];
+            if stream_index.contains(&r.stream) {
+                r.last_seen = now;
+            }
+            if !r.alive() || now.saturating_duration_since(r.last_seen) > ROUTE_GRACE {
+                dead.push(reg.routes.swap_remove(i));
+            } else {
+                i += 1;
+            }
+        }
         drop(reg);
+        drop(dead); // dừng luồng làm việc ngoài khoá
         Ok(Snapshot { endpoints, sessions, groups, stream_index })
     }
 
@@ -469,16 +565,21 @@ impl WasapiBackend {
 
     fn devices_from(&self, snap: &Snapshot) -> Vec<Device> {
         let default = self.default_id();
-        snap.endpoints
+        let mut v: Vec<Device> = snap
+            .endpoints
             .iter()
             .map(|ep| {
                 let running = snap.sessions.iter().any(|s| s.endpoint == ep.index && s.active);
                 Self::device_from(ep, default.as_deref(), running)
             })
-            .collect()
+            .collect();
+        v.extend(registry().combos.iter().map(combo_device));
+        v.sort_by_key(|d| d.index);
+        v
     }
 
     fn streams_from(snap: &Snapshot) -> Vec<Stream> {
+        let routed = registry().routed();
         let mut v: Vec<Stream> = snap
             .groups
             .iter()
@@ -499,7 +600,8 @@ impl WasapiBackend {
                     pid: (s.pid != 0).then_some(s.pid),
                     media_name: None,
                     icon_name: None,
-                    device_index: s.endpoint,
+                    // Đang phát ra nhiều thiết bị: báo thiết bị gộp (bản gốc thực ra ở nơi đỗ).
+                    device_index: routed.iter().find(|(st, _)| *st == index).map_or(s.endpoint, |(_, d)| *d),
                     channels: 2,
                     volume_percent,
                     muted,
@@ -533,6 +635,32 @@ impl WasapiBackend {
     }
 }
 
+fn combo_device(c: &Combo) -> Device {
+    Device {
+        index: c.index,
+        name: c.name.clone(),
+        description: c.description.clone(),
+        kind: DeviceKind::Combo,
+        is_default: false,
+        running: true,
+        volume_percent: 100,
+        muted: false,
+        channels: 2,
+        monitor_source: String::new(),
+        ports: Vec::new(),
+        active_port: None,
+        owner_module: Some(c.index),
+        combo_members: c.members.clone(),
+    }
+}
+
+fn friendly_name(dev: &IMMDevice) -> String {
+    match unsafe { dev.OpenPropertyStore(STGM_READ) } {
+        Ok(store) => read_string(&store, &PKEY_Device_FriendlyName),
+        Err(_) => String::new(),
+    }
+}
+
 fn unsupported<T>() -> Result<T> {
     Err(Error::Unsupported("windows".into()))
 }
@@ -543,6 +671,7 @@ impl AudioBackend for WasapiBackend {
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
                 .map_err(|e| Error::Connect(format!("IMMDeviceEnumerator: {e}")))?;
+        registry().users += 1;
         Ok(Self { enumerator, policy: None, last: None, _com: com })
     }
 
@@ -553,8 +682,8 @@ impl AudioBackend for WasapiBackend {
             set_default: true,
             // Thu âm theo tiến trình (process loopback, Windows 10 2004+), xem caption/capture/wasapi.rs.
             per_stream_capture: true,
-            // Chưa làm: phát ra nhiều thiết bị (thu lại rồi phát lại ở chế độ người dùng).
-            multi_device: false,
+            // Thu lại (process loopback) rồi phát lại ra từng thiết bị, xem wasapi_route.rs.
+            multi_device: true,
             // Windows không báo trạng thái jack; mỗi cổng là một endpoint riêng.
             jack_detect: false,
             port_switch: false,
@@ -578,6 +707,9 @@ impl AudioBackend for WasapiBackend {
     /// Đặt thiết bị phát riêng cho tiến trình của luồng (như trang Cài đặt của Windows).
     /// App chuyển ngay nếu nó theo "thiết bị mặc định" (đa số app); app tự chọn thiết bị
     /// trong cài đặt riêng của nó thì không đổi.
+    ///
+    /// Thiết bị gộp ảo (nhiều thiết bị): thu ứng dụng rồi phát lại ra từng thiết bị, xem
+    /// [`super::wasapi_route`].
     fn move_stream(&mut self, stream: u32, device: u32) -> Result<()> {
         let snap = self.snapshot()?;
         let g = snap.group_of(stream).ok_or_else(|| Error::StreamNotFound(format!("#{stream}")))?;
@@ -585,11 +717,57 @@ impl AudioBackend for WasapiBackend {
         if pid == 0 {
             return Err(Error::Failed(crate::t!("luồng #{} không gắn với một tiến trình", stream)));
         }
-        let ep = snap
-            .endpoints
-            .iter()
-            .find(|e| e.index == device)
-            .ok_or_else(|| Error::DeviceNotFound(format!("#{device}")))?;
+
+        // Đích: thiết bị gộp -> các thành viên còn kết nối; thiết bị thật -> chính nó.
+        let targets: Vec<&Endpoint> = if device >= COMBO_INDEX_BASE {
+            let members = registry()
+                .combos
+                .iter()
+                .find(|c| c.index == device)
+                .map(|c| c.members.clone())
+                .ok_or_else(|| Error::DeviceNotFound(format!("#{device}")))?;
+            members.iter().filter_map(|m| snap.endpoints.iter().find(|e| &e.id == m)).collect()
+        } else {
+            snap.endpoints.iter().filter(|e| e.index == device).collect()
+        };
+        let ids: Vec<String> = targets.iter().map(|e| e.id.clone()).collect();
+        let ep = match targets.as_slice() {
+            [] => return Err(Error::DeviceNotFound(format!("#{device}"))),
+            [one] => *one,
+            _ => {
+                if registry().routes.iter().any(|r| r.stream == stream && r.targets == ids && r.alive()) {
+                    return Ok(()); // đã đúng chỗ
+                }
+                // Gỡ route cũ trước (ứng dụng về thiết bị cũ), drop ngoài khoá.
+                let old = registry().take_route(stream);
+                drop(old);
+                let names: Vec<String> = snap.endpoints.iter().map(|e| friendly_name(&e.device)).collect();
+                let infos: Vec<EndpointInfo> = snap
+                    .endpoints
+                    .iter()
+                    .zip(&names)
+                    .map(|(e, n)| EndpointInfo { id: &e.id, friendly: n })
+                    .collect();
+                let prefer = std::env::var(PARK_ENV).ok();
+                let park = mix::pick_park(&infos, &ids, prefer.as_deref());
+                let plan = mix::plan_route(&ids, park).expect("có ít nhất 2 thiết bị");
+                let route = Route::start(stream, pid, device, ids, plan)?;
+                // Luồng khác (watcher / worker) vừa kịp tạo route cho cùng ứng dụng: giữ route mới nhất.
+                let replaced = {
+                    let mut reg = registry();
+                    let old = reg.take_route(stream);
+                    reg.routes.push(route);
+                    old
+                };
+                drop(replaced);
+                return Ok(());
+            }
+        };
+
+        // Một thiết bị: chuyển thẳng (gỡ route nhiều thiết bị nếu có — ứng dụng về thiết bị cũ
+        // rồi được đặt sang thiết bị mới ngay sau đó).
+        let old = registry().take_route(stream);
+        drop(old);
         let path = util::persisted_device_id(&ep.id);
         if self.policy.is_none() {
             self.policy = Some(PolicyFactory::get()?);
@@ -624,6 +802,9 @@ impl AudioBackend for WasapiBackend {
     }
 
     fn set_device_volume(&mut self, device: &Device, percent: u32) -> Result<()> {
+        if device.is_combo() {
+            return unsupported();
+        }
         let dev = self.device_by_id(&device.name)?;
         let vol = Self::endpoint_volume(&dev)?;
         unsafe { vol.SetMasterVolumeLevelScalar(util::percent_to_scalar(percent), std::ptr::null()) }
@@ -631,6 +812,9 @@ impl AudioBackend for WasapiBackend {
     }
 
     fn set_device_mute(&mut self, device: u32, mute: bool) -> Result<()> {
+        if device >= COMBO_INDEX_BASE {
+            return unsupported();
+        }
         let (_, dev) = self.device_by_index(device)?;
         let vol = Self::endpoint_volume(&dev)?;
         unsafe { vol.SetMute(mute, std::ptr::null()) }
@@ -641,17 +825,48 @@ impl AudioBackend for WasapiBackend {
         unsupported()
     }
 
-    /// Module là khái niệm riêng của PulseAudio.
+    /// Thiết bị gộp ảo dưới dạng "module" (để `routing::cleanup_combos` gỡ được).
     fn modules(&mut self) -> Result<Vec<(u32, String)>> {
-        unsupported()
+        Ok(registry()
+            .combos
+            .iter()
+            .map(|c| {
+                let a = ComboArgs { sink_name: c.name.clone(), members: c.members.clone(), description: None };
+                (c.index, a.to_args())
+            })
+            .collect())
     }
 
-    fn load_module(&mut self, _name: &str, _args: &str) -> Result<u32> {
-        unsupported()
+    /// Chỉ giả lập `module-combine-sink` (thiết bị gộp); module khác không có trên Windows.
+    fn load_module(&mut self, name: &str, args: &str) -> Result<u32> {
+        if name != "module-combine-sink" {
+            return unsupported();
+        }
+        let a = ComboArgs::parse(args).ok_or_else(|| Error::Failed(crate::t!("nạp module {}", name)))?;
+        let mut reg = registry();
+        if let Some(c) = reg.combos.iter().find(|c| c.name == a.sink_name) {
+            return Ok(c.index);
+        }
+        let index = COMBO_INDEX_BASE + reg.next_combo;
+        reg.next_combo = reg.next_combo.wrapping_add(1) % 0x0fff_ffff;
+        let description = a.description.unwrap_or_else(|| format!("Switch Sound: {}", a.members.join(" + ")));
+        reg.combos.push(Combo { index, name: a.sink_name, description, members: a.members });
+        Ok(index)
     }
 
-    fn unload_module(&mut self, _index: u32) -> Result<()> {
-        unsupported()
+    fn unload_module(&mut self, index: u32) -> Result<()> {
+        let removed: Vec<Route> = {
+            let mut reg = registry();
+            let Some(i) = reg.combos.iter().position(|c| c.index == index) else {
+                return Err(Error::Failed(crate::t!("gỡ module #{}", index)));
+            };
+            reg.combos.remove(i);
+            // Ứng dụng còn đang phát vào thiết bị gộp này: gỡ route (về thiết bị cũ của nó).
+            let using: Vec<u32> = reg.routes.iter().filter(|r| r.device_index == index).map(|r| r.stream).collect();
+            using.into_iter().filter_map(|s| reg.take_route(s)).collect()
+        };
+        drop(removed);
+        Ok(())
     }
 
     fn subscribe(&mut self) -> Result<()> {
@@ -668,5 +883,21 @@ impl AudioBackend for WasapiBackend {
                 return Ok(());
             }
         }
+    }
+}
+
+impl Drop for WasapiBackend {
+    fn drop(&mut self) {
+        // Kết nối cuối cùng của tiến trình đóng: gỡ mọi route (ứng dụng về thiết bị cũ) và thiết bị gộp.
+        let routes = {
+            let mut reg = registry();
+            reg.users = reg.users.saturating_sub(1);
+            if reg.users > 0 {
+                return;
+            }
+            reg.combos.clear();
+            std::mem::take(&mut reg.routes)
+        };
+        drop(routes);
     }
 }
