@@ -1,6 +1,6 @@
 # Kế hoạch triển khai: đa nền tảng, AI API, đa ngôn ngữ
 
-> Cập nhật: 2026-12-09 · Trạng thái: **kế hoạch** (chưa triển khai)
+> Cập nhật: 2026-12-09 · Trạng thái: **đang triển khai** (Windows: đã viết code, chờ kiểm tra trên máy thật, xem mục 1.5)
 
 Ba mục lớn:
 
@@ -76,9 +76,33 @@ trait MediaInfo { fn sessions(&self) -> Vec<MediaSession>; }                    
 
 | Nền tảng | Build ở đâu | Gói | Lưu ý |
 |---|---|---|---|
-| Linux | Docker, hạ base image xuống **glibc 2.28** (manylinux_2_28 / AlmaLinux 8) để chạy nhiều distro | `.deb`, `.rpm`, **AppImage**, Flatpak (sau, cần `--socket=pulseaudio`) | Arch: AUR từ AppImage. Wayland không cho tự đặt vị trí cửa sổ nên phụ đề nổi và popup khay chạy qua XWayland |
-| Windows | **Build tay trên máy Windows** (MSVC). Không cross-compile từ Linux vì thư viện C++ (sherpa, whisper, ct2) khó build chéo | `.msi` hoặc NSIS (`cargo-packager`) | Không ký số thì SmartScreen cảnh báo |
+| Linux | Docker, hạ base image xuống **glibc 2.28** (manylinux_2_28 / AlmaLinux 8) để chạy nhiều distro | `.deb`, `.rpm`, **AppImage**, `.tar.gz` (đã có: `./build-portable.sh`); Flatpak (sau, cần `--socket=pulseaudio`) | Arch: AUR từ AppImage. Wayland không cho tự đặt vị trí cửa sổ nên phụ đề nổi và popup khay chạy qua XWayland |
+| Windows | **Build tay trên máy Windows** (MSVC) bằng `build-windows.ps1`. Không cross-compile từ Linux vì thư viện C++ (sherpa, whisper, ct2) khó build chéo | `.zip` + trình cài đặt NSIS (`packaging/windows/switch-sound.nsi`, `makensis`) | Không ký số thì SmartScreen cảnh báo |
 | macOS | **trên máy Mac**: `build-macos.sh` build arm64 + x86_64, ghép `lipo` thành universal, tạo `.app` và `.dmg` | `.dmg` | Cần `NSAudioCaptureUsageDescription`. Muốn mở không bị chặn: ký và notarize bằng Apple Developer ID (99 USD/năm) |
+
+### 1.5 Tiến độ Windows (giai đoạn 4)
+
+> Cập nhật 2026-12-09. Code đã viết trên nhánh `feat/windows`; **chưa build / chạy trên máy Windows thật**.
+
+| Phần | File | Trạng thái |
+|---|---|---|
+| Backend WASAPI: thiết bị, âm lượng / tắt tiếng thiết bị, thiết bị mặc định (`IPolicyConfig`), luồng = phiên âm thanh, âm lượng / tắt tiếng luồng, chuyển app sang thiết bị khác (`IAudioPolicyConfigFactory`), theo dõi thay đổi (hỏi lại mỗi 500 ms) | `crates/core/src/backend/wasapi.rs`, `wasapi_util.rs` | Đã viết. `cargo check --target x86_64-pc-windows-gnu` cho `core` + `cli` qua; phần thuần có test chạy trên Linux |
+| `Caps` Windows: `per_app_route`, `stream_volume`, `set_default`, `per_stream_capture` bật; `multi_device`, `jack_detect`, `port_switch` tắt | `wasapi.rs` | Đã viết. Giao diện **chưa đọc** `capabilities()` để ẩn tính năng (chọn nhiều thiết bị trên Windows sẽ báo lỗi "chưa hỗ trợ") |
+| Thu âm từng app cho phụ đề: process loopback, f32 mono 16 kHz | `crates/caption/src/capture/wasapi.rs`, `convert.rs` | Đã viết, kiểm tra kiểu bằng crate tạm (crate `caption` không build chéo được vì thư viện C++) |
+| Tên bài / ảnh bìa: SMTC | `crates/app/src/media/smtc.rs`, `smtc_match.rs` | Đã viết, kiểm tra kiểu bằng crate tạm. Không nhớ thiết bị theo tab |
+| Icon khay: crate `tray-icon` (chuột trái mở / ẩn, chuột phải mở `TrayPopup`) | `crates/app/src/tray_win.rs` | Đã viết, kiểm tra kiểu bằng crate tạm (Slint giả) |
+| Phụ thuộc chỉ của Linux (`libpulse`, `zbus`) không kéo vào bản Windows; Whisper giữ Vulkan; GPU = có `vulkan-1.dll` | `Cargo.toml` các crate, `caption/src/gpu.rs` | Đã làm |
+| Không mở cửa sổ console (subsystem windows, `CREATE_NO_WINDOW` cho tiến trình Whisper / dịch) | `app/src/main.rs`, `caption/src/lib.rs` | Đã làm |
+| Script build + đóng gói: kiểm tra công cụ, `cargo build --release`, gom file vào `dist\switch-sound-windows-x64\`, `.zip`, trình cài đặt NSIS | `build-windows.ps1`, `packaging/windows/switch-sound.nsi` | Đã viết; script NSIS đã thử biên dịch bằng `makensis` trên Linux, script PowerShell đã kiểm tra cú pháp |
+| Phát ra nhiều thiết bị (thu lại + phát lại ở chế độ người dùng), nhận VB-Cable / Voicemeeter | | **Chưa làm** |
+| Giao diện ẩn tính năng theo `capabilities()` | `crates/app` | **Chưa làm** |
+
+Cần làm trên máy Windows thật:
+
+- Build đủ workspace bằng `build-windows.ps1` (sherpa-onnx, CTranslate2, whisper.cpp + Vulkan với MSVC); sửa lỗi build nếu có.
+- Kiểm tra từng tính năng: chuyển thiết bị theo app, thiết bị mặc định, âm lượng / tắt tiếng, phụ đề (process loopback), SMTC, icon khay, popup khay (vị trí theo DPI), phụ đề nổi.
+- Kiểm tra IID của `IAudioPolicyConfigFactory` trên Windows 10 (trước và sau 21H2) và Windows 11.
+- Cài / gỡ bằng trình cài đặt, khởi động cùng Windows, cảnh báo SmartScreen.
 
 ---
 
@@ -192,11 +216,11 @@ Tóm tắt không dừng ở một đoạn văn, mà ra **checklist hoặc đề
 |---|---|---|
 | 0 | Tách interface theo nền tảng (`AudioBackend`, `StreamCapture`, `MediaInfo`); bỏ phụ thuộc X11, zenity, fc-list, xdg-open; tray sang `tray-icon` | 1 tuần |
 | 0.5 | **Đa ngôn ngữ**: hạ tầng `@tr` / `t!()`, chuyển khoảng 330 chuỗi, chọn ngôn ngữ, bản tiếng Anh, kiểm tra bố cục | 4–5 ngày |
-| 1 | Linux nhiều distro: glibc 2.28, AppImage, `.rpm`; script build tay cho từng nền tảng | 3–4 ngày |
+| 1 | Linux nhiều distro: glibc 2.28, AppImage, `.rpm`; script build tay cho từng nền tảng — **đã làm phần Linux** (`build-portable.sh`, `docker/Dockerfile.portable`) | 3–4 ngày |
 | 2 | **AI API**: interface, 4 adapter, tab cài đặt, keychain, dịch phụ đề bằng LLM (streaming) | 1–1,5 tuần |
 | 3 | AI nhận dạng giọng nói: theo câu, rồi realtime | 1 tuần |
 | 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` | 1 tuần |
-| 4 | **Windows**: backend WASAPI, process loopback, SMTC, `.msi` | 1,5–2 tuần |
+| 4 | **Windows**: backend WASAPI, process loopback, SMTC, trình cài đặt (NSIS) — *đã viết code, chờ kiểm tra trên máy Windows (mục 1.5)* | 1,5–2 tuần |
 | 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký số | 2 tuần |
 
 Lý do sắp xếp:

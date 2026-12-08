@@ -13,7 +13,7 @@ use switch_sound_core::{i18n, t};
 
 fn binary() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
-        let p = exe.with_file_name("switch-sound-whisper");
+        let p = exe.with_file_name(format!("switch-sound-whisper{}", std::env::consts::EXE_SUFFIX));
         if p.exists() {
             return p;
         }
@@ -58,6 +58,7 @@ impl WhisperEngine {
     pub fn new(entry: &SpeechEntry, gpu: bool, threads: i32) -> Result<Self, String> {
         let model = entry.whisper_file().ok_or_else(|| t!("chưa tải model {}", entry.label))?;
         let mut cmd = Command::new(binary());
+        crate::no_console(&mut cmd);
         cmd.env(i18n::ENV_LANG, i18n::code(i18n::lang()));
         cmd.arg("--model").arg(&model).arg("--vad").arg(vad_path());
         cmd.arg("--threads").arg(threads.max(1).to_string());

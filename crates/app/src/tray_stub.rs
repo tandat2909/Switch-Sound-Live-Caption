@@ -1,4 +1,4 @@
-//! Icon khay cho Windows / macOS: chưa làm (Linux dùng StatusNotifierItem trong `tray.rs`).
+//! Icon khay cho hệ điều hành chưa hỗ trợ (macOS): chưa làm (Linux: `tray.rs`, Windows: `tray_win.rs`).
 //!
 //! TODO: làm icon khay bằng crate `tray-icon` (chuột trái mở / ẩn cửa sổ chính,
 //! chuột phải mở `tray_popup::toggle(x, y)` như trên Linux).
