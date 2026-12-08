@@ -29,6 +29,12 @@ pub type Backend = WasapiBackend;
 /// Phần thuần của backend WASAPI (biên dịch cả khi chạy test trên Linux).
 #[cfg(any(windows, test))]
 pub mod wasapi_util;
+/// Phát một ứng dụng ra nhiều thiết bị trên Windows (thu process loopback, phát lại).
+#[cfg(windows)]
+pub mod wasapi_route;
+/// Phần thuần của `wasapi_route`: định dạng mẫu, bộ đệm chống giật, bù lệch đồng hồ.
+#[cfg(any(windows, test))]
+pub mod wasapi_mix;
 
 #[cfg(target_os = "macos")]
 pub mod coreaudio;
@@ -41,8 +47,9 @@ pub use coreaudio::CoreAudioBackend;
 /// Backend của nền tảng hiện tại.
 #[cfg(target_os = "macos")]
 pub type Backend = CoreAudioBackend;
-/// Phần thuần của backend macOS (test chạy được trên mọi hệ điều hành).
-#[cfg(any(target_os = "macos", test))]
+/// Phần thuần của backend macOS (test chạy được trên mọi hệ điều hành). Windows dùng lại
+/// `ComboArgs`, `COMBO_INDEX_BASE`, `write_buffer` cho thiết bị gộp ảo.
+#[cfg(any(target_os = "macos", windows, test))]
 pub mod coreaudio_util;
 
 

@@ -99,7 +99,7 @@ fn run() -> Result<()> {
             for s in found {
                 println!("→ #{} {}: {}", s.index, s.display_name(), labels.join(" + "));
             }
-            hold_routes();
+            hold_routes(targets.len() > 1);
         }
         Cmd::Default { device, move_all } => {
             let devices = be.devices()?;
@@ -113,7 +113,7 @@ fn run() -> Result<()> {
                         println!("→ #{} {}", s.index, s.display_name());
                     }
                 }
-                hold_routes();
+                hold_routes(false);
             }
         }
         Cmd::Port { device, port } => {
@@ -164,7 +164,7 @@ fn run() -> Result<()> {
 /// macOS: chuyển ứng dụng bằng process tap chỉ có hiệu lực khi tiến trình tạo ra nó còn chạy
 /// (thoát thì macOS gỡ tap, ứng dụng về thiết bị của nó), nên lệnh giữ chạy tới khi Ctrl+C.
 #[cfg(target_os = "macos")]
-fn hold_routes() {
+fn hold_routes(_multi: bool) {
     println!(
         "{}",
         t!("macOS: giữ lệnh này chạy để giữ chuyển âm thanh (Ctrl+C để dừng). App Switch Sound đang mở thì tự giữ, không cần lệnh này.")
@@ -174,8 +174,24 @@ fn hold_routes() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn hold_routes() {}
+/// Windows: chuyển một thiết bị được Windows nhớ; phát ra nhiều thiết bị (thu lại rồi phát lại)
+/// chỉ chạy khi tiến trình còn sống. Chờ Enter rồi thoát bình thường để ứng dụng được trả về
+/// thiết bị cũ (Ctrl+C / đóng cửa sổ thì không kịp trả về).
+#[cfg(windows)]
+fn hold_routes(multi: bool) {
+    if !multi {
+        return;
+    }
+    println!(
+        "{}",
+        t!("Windows: giữ lệnh này chạy để phát ra nhiều thiết bị; nhấn Enter để dừng (ứng dụng về thiết bị cũ). App Switch Sound đang mở thì tự giữ, không cần lệnh này.")
+    );
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn hold_routes(_multi: bool) {}
 
 fn print_list(devices: &[Device], streams: &[Stream]) {
     println!("{}", t!("THIẾT BỊ PHÁT"));
