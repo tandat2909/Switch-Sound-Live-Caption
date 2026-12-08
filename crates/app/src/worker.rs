@@ -4,7 +4,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use slint::Weak;
-use switch_sound_core::{engine, Backend, Watcher};
+use switch_sound_core::{engine, AudioBackend, Backend, Watcher};
 
 use crate::commands::{coalesce, run_cmd, Cmd, SharedConfig};
 use crate::view_model::{apply_snapshot, Snapshot};

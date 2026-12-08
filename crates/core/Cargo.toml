@@ -6,7 +6,9 @@ license.workspace = true
 
 [dependencies]
 dirs = "7"
-libpulse-binding.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libpulse-binding.workspace = true

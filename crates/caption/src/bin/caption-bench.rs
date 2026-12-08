@@ -119,6 +119,7 @@ fn main() {
                 switch_sound_caption::asr::set_compute(switch_sound_caption::asr::Compute { threads: 4, provider: dev });
             }
             let model = args.get(3).cloned().unwrap_or_else(|| "multi".into());
+            use switch_sound_core::AudioBackend;
             let mut be = switch_sound_core::Backend::connect("caption-bench").expect("kết nối");
             let streams = be.streams().unwrap();
             let st = streams.iter().find(|s| s.index == idx).expect("không có luồng này");

@@ -7,7 +7,6 @@ description = "Phụ đề trực tiếp chạy local: thu âm từng luồng, n
 
 [dependencies]
 dirs = "7"
-libpulse-binding.workspace = true
 switch-sound-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -18,3 +17,5 @@ tar = "0.4"
 flate2 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libpulse-binding.workspace = true

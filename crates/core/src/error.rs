@@ -16,6 +16,8 @@ pub enum Error {
     StreamNotFound(String),
     #[error("thao tác thất bại: {0}")]
     Failed(String),
+    #[error("chưa hỗ trợ điều khiển âm thanh trên hệ điều hành này ({0})")]
+    Unsupported(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

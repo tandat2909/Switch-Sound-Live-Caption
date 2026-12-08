@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
-use switch_sound_core::{routing, select, Backend, Device, Event, Stream, Watcher};
+use switch_sound_core::{routing, select, AudioBackend, Backend, Device, Event, Stream, Watcher};
 
 /// Chuyển nguồn phát âm thanh cho từng ứng dụng (Bluetooth / loa máy / HDMI ...).
 #[derive(Parser)]
