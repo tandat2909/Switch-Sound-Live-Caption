@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, SystemTime};
 
 use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineStream, OnlineTransducerModelConfig};
@@ -67,14 +67,15 @@ pub fn compute() -> Compute {
 }
 
 /// Model đã nạp dùng chung cho mọi cửa sổ phụ đề (mỗi cửa sổ một OnlineStream riêng).
-fn cache() -> &'static Mutex<HashMap<String, Arc<OnlineRecognizer>>> {
-    static C: OnceLock<Mutex<HashMap<String, Arc<OnlineRecognizer>>>> = OnceLock::new();
+/// Giữ `Weak`: khi cửa sổ phụ đề cuối cùng dùng model đóng lại, model được giải phóng khỏi RAM.
+fn cache() -> &'static Mutex<HashMap<String, Weak<OnlineRecognizer>>> {
+    static C: OnceLock<Mutex<HashMap<String, Weak<OnlineRecognizer>>>> = OnceLock::new();
     C.get_or_init(Default::default)
 }
 
 pub fn load(id: &str) -> Result<Arc<OnlineRecognizer>, String> {
-    if let Some(r) = cache().lock().unwrap().get(id) {
-        return Ok(r.clone());
+    if let Some(r) = cache().lock().unwrap().get(id).and_then(Weak::upgrade) {
+        return Ok(r);
     }
     let entry = models::speech(id).ok_or_else(|| t!("không có model '{}'", id))?;
     let dir = entry.path();
@@ -99,7 +100,9 @@ pub fn load(id: &str) -> Result<Arc<OnlineRecognizer>, String> {
     cfg.rule2_min_trailing_silence = 0.7; // ngắt nghỉ sau khi đã nói -> chốt câu
     cfg.rule3_min_utterance_length = 20.0; // nói liền quá 20 s -> chốt câu
     let rec = Arc::new(OnlineRecognizer::create(&cfg).ok_or_else(|| t!("không nạp được model nhận dạng"))?);
-    cache().lock().unwrap().insert(id.to_string(), rec.clone());
+    let mut c = cache().lock().unwrap();
+    c.retain(|_, w| w.strong_count() > 0);
+    c.insert(id.to_string(), Arc::downgrade(&rec));
     Ok(rec)
 }
 

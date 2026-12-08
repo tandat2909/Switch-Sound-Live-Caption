@@ -6,7 +6,7 @@
 //! - hết câu (VAD trả đoạn) thì nhận dạng cả đoạn một lần và chốt.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime};
 
 use sherpa_onnx::{
@@ -33,16 +33,17 @@ const MIN_DECODE: usize = SAMPLE_RATE as usize / 10;
 /// Chữ tạm chỉ nhận dạng tối đa ngần này giây cuối (đỡ tốn CPU với câu dài).
 const PARTIAL_MAX: usize = SAMPLE_RATE as usize * 15;
 
-fn cache() -> &'static Mutex<HashMap<String, Arc<OfflineRecognizer>>> {
-    static C: OnceLock<Mutex<HashMap<String, Arc<OfflineRecognizer>>>> = OnceLock::new();
+/// Giữ `Weak`: model chỉ nằm trong RAM khi còn phiên phụ đề dùng nó.
+fn cache() -> &'static Mutex<HashMap<String, Weak<OfflineRecognizer>>> {
+    static C: OnceLock<Mutex<HashMap<String, Weak<OfflineRecognizer>>>> = OnceLock::new();
     C.get_or_init(Default::default)
 }
 
 fn load(id: &str) -> Result<Arc<OfflineRecognizer>, String> {
     let c = compute();
     let key = format!("{id}@{}", c.threads);
-    if let Some(r) = cache().lock().unwrap().get(&key) {
-        return Ok(r.clone());
+    if let Some(r) = cache().lock().unwrap().get(&key).and_then(Weak::upgrade) {
+        return Ok(r);
     }
     let entry = models::speech(id).ok_or_else(|| t!("không có model '{}'", id))?;
     if !entry.is_installed() {
@@ -62,7 +63,9 @@ fn load(id: &str) -> Result<Arc<OfflineRecognizer>, String> {
     cfg.decoding_method = Some("modified_beam_search".into());
     cfg.max_active_paths = 4;
     let rec = Arc::new(OfflineRecognizer::create(&cfg).ok_or_else(|| t!("không nạp được model nhận dạng (offline)"))?);
-    cache().lock().unwrap().insert(key, rec.clone());
+    let mut c = cache().lock().unwrap();
+    c.retain(|_, w| w.strong_count() > 0);
+    c.insert(key, Arc::downgrade(&rec));
     Ok(rec)
 }
 

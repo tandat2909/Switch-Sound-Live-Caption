@@ -98,6 +98,8 @@ pub fn apply_snapshot(ui: &AppWindow, snap: Snapshot) {
         })
         .collect();
 
+    // Chỉ nhớ trạng thái mở rộng của các ứng dụng còn đang phát.
+    EXPANDED.with(|e| e.borrow_mut().retain(|k| order.contains(k)));
     let groups = build_groups(&order, &streams, &apps, &devices, &real, &config);
     sync_groups(&ui.get_groups(), groups);
     sync(&ui.get_apps(), apps, |a| a.stream.to_string().into());
