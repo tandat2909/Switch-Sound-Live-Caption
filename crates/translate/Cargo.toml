@@ -17,3 +17,4 @@ ct2rs = { version = "0.11", default-features = false, features = ["ruy", "all-to
 serde = { workspace = true }
 serde_json.workspace = true
 anyhow.workspace = true
+switch-sound-core.workspace = true

@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
-use clap::{Parser, Subcommand};
-use switch_sound_core::{routing, select, AudioBackend, Backend, Device, Event, Stream, Watcher};
+use clap::{Command, CommandFactory, FromArgMatches, Parser, Subcommand};
+use switch_sound_core::{i18n, routing, select, t, AudioBackend, Backend, Config, Device, Event, Stream, Watcher};
 
 /// Chuyển nguồn phát âm thanh cho từng ứng dụng (Bluetooth / loa máy / HDMI ...).
 #[derive(Parser)]
@@ -53,14 +53,17 @@ enum Cmd {
 }
 
 fn main() {
+    let setting = Config::load().language.filter(|l| !l.is_empty()).unwrap_or_else(|| "vi".into());
+    i18n::set_lang(i18n::resolve(&setting, sys_locale::get_locale().as_deref()));
     if let Err(e) = run() {
-        eprintln!("Lỗi: {e:#}");
+        eprintln!("{}", t!("Lỗi: {}", format!("{e:#}")));
         std::process::exit(1);
     }
 }
 
 fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let matches = localize(Cli::command()).get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     let mut be = Backend::connect("switch-sound")?;
 
     match cli.cmd.unwrap_or(Cmd::List { json: false }) {
@@ -101,7 +104,7 @@ fn run() -> Result<()> {
             let devices = be.devices()?;
             let target = select::find_device(&devices, &device)?;
             be.set_default_device(&target.name)?;
-            println!("Thiết bị mặc định: {} {}", target.kind.icon(), target.description);
+            println!("{}", t!("Thiết bị mặc định: {} {}", target.kind.icon(), target.description));
             if move_all {
                 for s in be.streams()? {
                     if s.device_index != target.index {
@@ -119,13 +122,13 @@ fn run() -> Result<()> {
                 .ports
                 .iter()
                 .find(|p| p.name.to_lowercase().contains(&q) || p.description.to_lowercase().contains(&q))
-                .ok_or_else(|| anyhow::anyhow!("thiết bị '{}' không có cổng '{port}'", target.description))?;
+                .ok_or_else(|| anyhow::anyhow!(t!("thiết bị '{}' không có cổng '{}'", target.description, port)))?;
             be.set_device_port(target.index, &p.name)?;
-            println!("{}: dùng cổng {}", target.description, p.description);
+            println!("{}", t!("{}: dùng cổng {}", target.description, p.description));
         }
         Cmd::Watch => {
             let mut w = Watcher::new(&mut be)?;
-            println!("Đang theo dõi... (Ctrl+C để thoát)");
+            println!("{}", t!("Đang theo dõi... (Ctrl+C để thoát)"));
             loop {
                 for e in w.next(&mut be)? {
                     println!("{}", describe(&e, w.devices()));
@@ -146,10 +149,10 @@ fn run() -> Result<()> {
                     "on" => true,
                     "off" => false,
                     "toggle" => !s.muted,
-                    other => bail!("chế độ '{other}' không hợp lệ (on | off | toggle)"),
+                    other => bail!(t!("chế độ '{}' không hợp lệ (on | off | toggle)", other)),
                 };
                 be.set_stream_mute(s.index, mute)?;
-                println!("#{} {}: {}", s.index, s.display_name(), if mute { "đã tắt tiếng" } else { "có tiếng" });
+                println!("#{} {}: {}", s.index, s.display_name(), if mute { t!("đã tắt tiếng") } else { t!("có tiếng") });
             }
         }
     }
@@ -157,7 +160,7 @@ fn run() -> Result<()> {
 }
 
 fn print_list(devices: &[Device], streams: &[Stream]) {
-    println!("THIẾT BỊ PHÁT");
+    println!("{}", t!("THIẾT BỊ PHÁT"));
     for d in devices.iter().filter(|d| !d.is_combo()) {
         println!(
             "  {} #{:<4} {:<10} {}{}{}  [{}%{}]",
@@ -168,30 +171,30 @@ fn print_list(devices: &[Device], streams: &[Stream]) {
             " ",
             d.description,
             d.volume_percent,
-            if d.muted { ", tắt tiếng" } else { "" },
+            if d.muted { t!(", tắt tiếng") } else { String::new() },
         );
         if d.ports.len() > 1 {
             for p in &d.ports {
                 let active = d.active_port.as_deref() == Some(p.name.as_str());
                 let state = match p.plugged {
-                    Some(true) => "đã cắm",
-                    Some(false) => "chưa cắm",
-                    None => "",
+                    Some(true) => t!("đã cắm"),
+                    Some(false) => t!("chưa cắm"),
+                    None => String::new(),
                 };
                 println!(
                     "            ↳ {:<12} {}{}",
                     p.description,
                     state,
-                    if active { "  ◀ đang dùng" } else { "" }
+                    if active { t!("  ◀ đang dùng") } else { String::new() }
                 );
             }
         }
     }
-    println!("  (* = mặc định)\n");
+    println!("{}\n", t!("  (* = mặc định)"));
 
-    println!("ỨNG DỤNG ĐANG PHÁT");
+    println!("{}", t!("ỨNG DỤNG ĐANG PHÁT"));
     if streams.is_empty() {
-        println!("  (không có)");
+        println!("{}", t!("  (không có)"));
     }
     for s in streams {
         let dev = devices.iter().find(|d| d.index == s.device_index);
@@ -211,10 +214,10 @@ fn print_list(devices: &[Device], streams: &[Stream]) {
             .unwrap_or_else(|| format!("#{}", s.device_index));
         let mut flags = Vec::new();
         if s.muted {
-            flags.push("tắt tiếng");
+            flags.push(t!("tắt tiếng"));
         }
         if s.corked {
-            flags.push("tạm dừng");
+            flags.push(t!("tạm dừng"));
         }
         println!(
             "  #{:<5} {:<24} → {:<20} {:>3}%{}{}",
@@ -247,13 +250,13 @@ fn describe(e: &Event, devices: &[Device]) -> String {
             .unwrap_or_else(|| format!("#{idx}"))
     };
     match e {
-        Event::HeadphonesPlugged(d) => format!("🎧 Đã CẮM tai nghe dây vào {}", d.description),
-        Event::HeadphonesUnplugged(d) => format!("🔊 Đã RÚT tai nghe dây khỏi {}", d.description),
-        Event::DeviceAdded(d) => format!("➕ Thiết bị mới: {} {} ({})", d.kind.icon(), d.description, d.kind.label()),
-        Event::DeviceRemoved(d) => format!("➖ Mất thiết bị: {} {} ({})", d.kind.icon(), d.description, d.kind.label()),
-        Event::DefaultChanged(d) => format!("⭐ Thiết bị mặc định: {}", d.description),
-        Event::StreamAdded(s) => format!("▶ {} bắt đầu phát → {}", s.display_name(), dev_name(s.device_index)),
-        Event::StreamRemoved(s) => format!("■ {} ngừng phát", s.display_name()),
+        Event::HeadphonesPlugged(d) => t!("🎧 Đã CẮM tai nghe dây vào {}", d.description),
+        Event::HeadphonesUnplugged(d) => t!("🔊 Đã RÚT tai nghe dây khỏi {}", d.description),
+        Event::DeviceAdded(d) => t!("➕ Thiết bị mới: {} {} ({})", d.kind.icon(), d.description, d.kind.label()),
+        Event::DeviceRemoved(d) => t!("➖ Mất thiết bị: {} {} ({})", d.kind.icon(), d.description, d.kind.label()),
+        Event::DefaultChanged(d) => t!("⭐ Thiết bị mặc định: {}", d.description),
+        Event::StreamAdded(s) => t!("▶ {} bắt đầu phát → {}", s.display_name(), dev_name(s.device_index)),
+        Event::StreamRemoved(s) => t!("■ {} ngừng phát", s.display_name()),
         Event::StreamMoved { stream, from } => format!(
             "⇄ {}: {} → {}",
             stream.display_name(),
@@ -263,3 +266,49 @@ fn describe(e: &Event, devices: &[Device]) -> String {
     }
 }
 
+
+/// Mô tả lệnh / tham số cho `--help` theo ngôn ngữ đang chọn.
+/// Chú thích `///` ở trên là bản gốc tiếng Việt (clap cần chuỗi cố định); ở đây đặt lại bằng `t!()`.
+fn localize(cmd: Command) -> Command {
+    cmd.about(t!("Chuyển nguồn phát âm thanh cho từng ứng dụng (Bluetooth / loa máy / HDMI ...)."))
+        .mut_subcommand("list", |c| {
+            c.about(t!("Liệt kê thiết bị phát và ứng dụng đang phát (mặc định)"))
+                .mut_arg("json", |a| a.help(t!("Xuất JSON (dùng cho script / UI)")))
+        })
+        .mut_subcommand("move", |c| {
+            c.about(t!("Chuyển ứng dụng sang thiết bị khác. VD: `move chrome bt`, `move 294 loa`, `move all speaker`"))
+                .long_about(None)
+                .mut_arg("stream", |a| a.help(t!("Số luồng, tên ứng dụng (một phần), hoặc `all`")))
+                .mut_arg("device", |a| {
+                    a.help(t!(
+                        "Số thiết bị, `bt`, `loa`, `hdmi`, `usb`, `default` hoặc một phần tên. Nhiều thiết bị cùng lúc: `bt+loa`"
+                    ))
+                    .long_help(None)
+                })
+        })
+        .mut_subcommand("default", |c| {
+            c.about(t!("Đặt thiết bị phát mặc định cho hệ thống"))
+                .mut_arg("move_all", |a| a.help(t!("Chuyển luôn mọi luồng đang phát sang thiết bị này")))
+        })
+        .mut_subcommand("volume", |c| c.about(t!("Đặt âm lượng (0-150%) cho ứng dụng")))
+        .mut_subcommand("port", |c| {
+            c.about(t!("Đổi cổng của thiết bị. VD: `port loa headphones`, `port loa speaker`"))
+                .long_about(None)
+                .mut_arg("port", |a| a.help(t!("Tên cổng hoặc một phần tên (speaker, headphones ...)")))
+        })
+        .mut_subcommand("watch", |c| {
+            c.about(t!("Theo dõi sự kiện trực tiếp: cắm/rút tai nghe, Bluetooth kết nối/ngắt, app mới phát..."))
+        })
+        .mut_subcommand("mute", |c| c.about(t!("Tắt tiếng / bật tiếng ứng dụng: on | off | toggle")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn localized_cli_is_valid() {
+        // mut_subcommand / mut_arg panic khi tên không tồn tại: kiểm tra mọi tên còn khớp.
+        localize(Cli::command()).debug_assert();
+    }
+}

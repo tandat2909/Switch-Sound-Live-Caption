@@ -15,7 +15,7 @@ const CLIENT: &str = "switch-sound-gui";
 pub fn spawn_watcher(ui: Weak<AppWindow>, config: SharedConfig) {
     std::thread::spawn(move || loop {
         if let Err(e) = watch_loop(&ui, &config) {
-            set_status(&ui, false, format!("Mất kết nối: {e}"));
+            set_status(&ui, false, switch_sound_core::t!("Mất kết nối: {}", e));
         }
         // Máy chủ âm thanh khởi động lại / mất kết nối: thử lại.
         std::thread::sleep(Duration::from_secs(2));

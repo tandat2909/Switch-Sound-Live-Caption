@@ -15,12 +15,12 @@ pub enum DeviceKind {
 impl DeviceKind {
     pub fn label(self) -> &'static str {
         match self {
-            DeviceKind::Combo => "Nhiều thiết bị",
+            DeviceKind::Combo => crate::i18n::tr("Nhiều thiết bị"),
             DeviceKind::Bluetooth => "Bluetooth",
-            DeviceKind::Speaker => "Loa máy",
+            DeviceKind::Speaker => crate::i18n::tr("Loa máy"),
             DeviceKind::Hdmi => "HDMI",
             DeviceKind::Usb => "USB",
-            DeviceKind::Other => "Khác",
+            DeviceKind::Other => crate::i18n::tr("Khác"),
         }
     }
 
@@ -129,7 +129,7 @@ impl Device {
     /// Nhãn đầu ra thực tế: loa máy đang phát qua jack thì là "Tai nghe dây".
     pub fn output_label(&self) -> &'static str {
         if self.kind == DeviceKind::Speaker && self.active_port_kind() == Some(PortKind::Headphones) {
-            "Tai nghe dây"
+            crate::i18n::tr("Tai nghe dây")
         } else {
             self.kind.label()
         }
