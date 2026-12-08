@@ -247,7 +247,67 @@ pub fn speech(id: &str) -> Option<SpeechEntry> {
     speech_models().into_iter().find(|m| m.id == id)
 }
 
+/// Đọc metadata của file encoder ONNX để biết Zipformer streaming hay không.
+///
+/// Metadata (model_type, comment, decode_chunk_len...) nằm ở cuối file ONNX, nên chỉ cần đọc
+/// phần đuôi. Model streaming của icefall luôn có `decode_chunk_len`; model offline thì không
+/// (viet-asr còn ghi rõ "non-streaming"). Không đọc được metadata -> None.
+pub fn detect_zipformer_offline(dir: &Path) -> Option<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Option<bool>>>> =
+        std::sync::OnceLock::new();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            n.starts_with("encoder") && n.ends_with(".onnx")
+        })
+        .collect();
+    files.sort();
+    let enc = files.iter().find(|p| p.to_string_lossy().contains("int8")).or(files.first())?.clone();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().unwrap().get(&enc) {
+        return *v;
+    }
+    let result = (|| {
+        let mut f = std::fs::File::open(&enc).ok()?;
+        let len = f.metadata().ok()?.len();
+        let tail = len.min(512 * 1024);
+        f.seek(SeekFrom::Start(len - tail)).ok()?;
+        let mut buf = Vec::with_capacity(tail as usize);
+        f.read_to_end(&mut buf).ok()?;
+        let has = |needle: &[u8]| buf.windows(needle.len()).any(|w| w == needle);
+        if has(b"non-streaming") || has(b"non_streaming") {
+            Some(true)
+        } else if has(b"decode_chunk_len") {
+            Some(false)
+        } else if has(b"model_type") {
+            Some(true)
+        } else {
+            None
+        }
+    })();
+    cache.lock().unwrap().insert(enc, result);
+    result
+}
+
 impl SpeechEntry {
+    /// Engine thật sự để chạy: Zipformer được tự nhận ra là streaming hay không (đọc metadata).
+    pub fn engine(&self) -> Engine {
+        match self.engine {
+            Engine::Zipformer | Engine::ZipformerOffline if self.is_installed() => {
+                match detect_zipformer_offline(&self.path()) {
+                    Some(true) => Engine::ZipformerOffline,
+                    Some(false) => Engine::Zipformer,
+                    None => self.engine,
+                }
+            }
+            e => e,
+        }
+    }
+
     pub fn path(&self) -> PathBuf {
         match &self.source {
             Source::Local { path } => PathBuf::from(path),

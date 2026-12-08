@@ -112,7 +112,7 @@ pub enum Transcriber {
 impl Transcriber {
     pub fn new(model_id: &str) -> Result<Self, String> {
         let entry = models::speech(model_id).ok_or_else(|| format!("không có model '{model_id}'"))?;
-        match entry.engine {
+        match entry.engine() {
             models::Engine::Zipformer => Ok(Transcriber::Zip(ZipEngine::new(model_id)?)),
             models::Engine::ZipformerOffline => {
                 Ok(Transcriber::Offline(Box::new(crate::offline::OfflineEngine::new(model_id)?)))

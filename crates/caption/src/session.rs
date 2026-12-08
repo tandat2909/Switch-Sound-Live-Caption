@@ -136,7 +136,7 @@ impl Worker {
             let _g = DOWNLOAD_LOCK.lock().unwrap();
             download::file(models::VAD_URL, &models::vad_path())?;
         }
-        if entry.engine == models::Engine::ZipformerOffline && !models::silero_onnx_path().exists() {
+        if entry.engine() == models::Engine::ZipformerOffline && !models::silero_onnx_path().exists() {
             let _g = DOWNLOAD_LOCK.lock().unwrap();
             download::file(models::SILERO_ONNX_URL, &models::silero_onnx_path())?;
         }

@@ -74,7 +74,7 @@ fn langs_text(langs: &str) -> String {
 
 fn speech_row(m: &SpeechEntry) -> ModelRow {
     let job = JOBS.with(|j| j.borrow().get(&m.id).cloned()).unwrap_or_default();
-    let (engine, hw) = match m.engine {
+    let (engine, hw) = match m.engine() {
         Engine::Zipformer => ("Zipformer", "CPU"),
         Engine::Whisper => ("Whisper", "CPU · GPU"),
         Engine::ZipformerOffline => ("Zipformer · theo câu", "CPU"),
@@ -362,7 +362,7 @@ fn start_download(ui: &AppWindow, config: &SharedConfig, id: String) {
             // Whisper cần thêm model VAD (nhỏ).
             if r.is_ok() && m.engine == Engine::Whisper && !catalog::vad_path().exists() {
                 download::file(catalog::VAD_URL, &catalog::vad_path())
-            } else if r.is_ok() && m.engine == Engine::ZipformerOffline && !catalog::silero_onnx_path().exists() {
+            } else if r.is_ok() && m.engine() == Engine::ZipformerOffline && !catalog::silero_onnx_path().exists() {
                 download::file(catalog::SILERO_ONNX_URL, &catalog::silero_onnx_path())
             } else {
                 r
@@ -452,7 +452,12 @@ fn add_model(kind: &str, name: &str, source: &str, langs: &str) -> Result<String
                 size_mb: 0,
                 builtin: false,
             };
+            let mut entry = entry;
             if let Source::Local { .. } = entry.source {
+                // Thư mục trên máy: đọc metadata để biết Zipformer streaming hay theo câu.
+                if engine == Engine::Zipformer && entry.engine() == Engine::ZipformerOffline {
+                    entry.engine = Engine::ZipformerOffline;
+                }
                 if !entry.is_installed() {
                     return Err(match engine {
                         Engine::Zipformer | Engine::ZipformerOffline => {
