@@ -88,7 +88,7 @@ impl Item {
             String::new(),
             Vec::new(),
             "Switch Sound".into(),
-            "Chuột trái: mở cửa sổ · Chuột phải: chuyển nhanh".into(),
+            switch_sound_core::t!("Chuột trái: mở cửa sổ · Chuột phải: chuyển nhanh"),
         )
     }
 }

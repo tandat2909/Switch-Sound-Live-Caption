@@ -61,7 +61,7 @@ impl AudioBackend for PulseBackend {
                 ContextState::Ready => break,
                 ContextState::Failed | ContextState::Terminated => {
                     return Err(Error::Connect(
-                        be.context.errno().to_string().unwrap_or_else(|| "không rõ".into()),
+                        be.context.errno().to_string().unwrap_or_else(|| crate::t!("không rõ")),
                     ));
                 }
                 _ => {}
@@ -97,7 +97,7 @@ impl AudioBackend for PulseBackend {
         });
         self.wait(op)?;
         if failed.get() {
-            return Err(Error::Pulse("không đọc được danh sách thiết bị".into()));
+            return Err(Error::Pulse(crate::t!("không đọc được danh sách thiết bị")));
         }
         let mut v = std::mem::take(&mut *out.borrow_mut());
         v.sort_by_key(|d| d.index);
@@ -131,7 +131,7 @@ impl AudioBackend for PulseBackend {
         });
         self.wait(op)?;
         if failed.get() {
-            return Err(Error::Pulse("không đọc được danh sách luồng".into()));
+            return Err(Error::Pulse(crate::t!("không đọc được danh sách luồng")));
         }
         let mut v = std::mem::take(&mut *out.borrow_mut());
         v.sort_by_key(|s| s.index);
@@ -148,7 +148,7 @@ impl AudioBackend for PulseBackend {
             Some(Box::new(move |success| k.set(success))),
         );
         self.wait(op)?;
-        check(ok.get(), || format!("chuyển luồng #{stream} sang thiết bị #{device}"))
+        check(ok.get(), || crate::t!("chuyển luồng #{} sang thiết bị #{}", stream, device))
     }
 
     /// Đặt thiết bị phát mặc định (cho các ứng dụng không có quy tắc riêng).
@@ -157,7 +157,7 @@ impl AudioBackend for PulseBackend {
         let k = ok.clone();
         let op = self.context.set_default_sink(name, move |success| k.set(success));
         self.wait(op)?;
-        check(ok.get(), || format!("đặt thiết bị mặc định '{name}'"))
+        check(ok.get(), || crate::t!("đặt thiết bị mặc định '{}'", name))
     }
 
     fn set_stream_volume(&mut self, stream: &Stream, percent: u32) -> Result<()> {
@@ -171,7 +171,7 @@ impl AudioBackend for PulseBackend {
             Some(Box::new(move |success| k.set(success))),
         );
         self.wait(op)?;
-        check(ok.get(), || format!("đặt âm lượng luồng #{}", stream.index))
+        check(ok.get(), || crate::t!("đặt âm lượng luồng #{}", stream.index))
     }
 
     /// Danh sách module đang nạp: (index, tham số).
@@ -196,7 +196,7 @@ impl AudioBackend for PulseBackend {
         self.wait(op)?;
         let i = idx.get();
         if i == pulse::def::INVALID_INDEX {
-            return Err(Error::Failed(format!("nạp module {name}")));
+            return Err(Error::Failed(crate::t!("nạp module {}", name)));
         }
         Ok(i)
     }
@@ -206,7 +206,7 @@ impl AudioBackend for PulseBackend {
         let k = ok.clone();
         let op = self.context.introspect().unload_module(index, move |s| k.set(s));
         self.wait(op)?;
-        check(ok.get(), || format!("gỡ module #{index}"))
+        check(ok.get(), || crate::t!("gỡ module #{}", index))
     }
 
     fn set_device_volume(&mut self, device: &Device, percent: u32) -> Result<()> {
@@ -220,7 +220,7 @@ impl AudioBackend for PulseBackend {
             Some(Box::new(move |s| k.set(s))),
         );
         self.wait(op)?;
-        check(ok.get(), || format!("đặt âm lượng thiết bị #{}", device.index))
+        check(ok.get(), || crate::t!("đặt âm lượng thiết bị #{}", device.index))
     }
 
     fn set_device_mute(&mut self, device: u32, mute: bool) -> Result<()> {
@@ -232,7 +232,7 @@ impl AudioBackend for PulseBackend {
             Some(Box::new(move |s| k.set(s))),
         );
         self.wait(op)?;
-        check(ok.get(), || format!("tắt/bật tiếng thiết bị #{device}"))
+        check(ok.get(), || crate::t!("tắt/bật tiếng thiết bị #{}", device))
     }
 
     /// Đổi cổng của thiết bị (VD: loa trong <-> jack tai nghe).
@@ -245,7 +245,7 @@ impl AudioBackend for PulseBackend {
             Some(Box::new(move |success| k.set(success))),
         );
         self.wait(op)?;
-        check(ok.get(), || format!("đổi cổng '{port}' của thiết bị #{device}"))
+        check(ok.get(), || crate::t!("đổi cổng '{}' của thiết bị #{}", port, device))
     }
 
     /// Đăng ký nhận sự kiện thay đổi thiết bị / luồng / cổng.
@@ -261,7 +261,7 @@ impl AudioBackend for PulseBackend {
         let k = ok.clone();
         let op = self.context.subscribe(mask, move |success| k.set(success));
         self.wait(op)?;
-        check(ok.get(), || "đăng ký nhận sự kiện".into())
+        check(ok.get(), || crate::t!("đăng ký nhận sự kiện"))
     }
 
     /// Chặn cho tới khi có thay đổi (cần gọi `subscribe` trước).
@@ -275,7 +275,7 @@ impl AudioBackend for PulseBackend {
             match self.mainloop.iterate(false) {
                 IterateResult::Success(n) if n > 0 => continue,
                 IterateResult::Success(_) => break,
-                IterateResult::Quit(_) => return Err(Error::Pulse("mainloop đã dừng".into())),
+                IterateResult::Quit(_) => return Err(Error::Pulse(crate::t!("mainloop đã dừng"))),
                 IterateResult::Err(e) => return Err(Error::Pulse(e.to_string().unwrap_or_default())),
             }
         }
@@ -292,7 +292,7 @@ impl AudioBackend for PulseBackend {
             Some(Box::new(move |success| k.set(success))),
         );
         self.wait(op)?;
-        check(ok.get(), || format!("tắt/bật tiếng luồng #{stream}"))
+        check(ok.get(), || crate::t!("tắt/bật tiếng luồng #{}", stream))
     }
 }
 
@@ -305,7 +305,7 @@ impl Drop for PulseBackend {
 fn iterate(mainloop: &mut Mainloop, block: bool) -> Result<()> {
     match mainloop.iterate(block) {
         IterateResult::Success(_) => Ok(()),
-        IterateResult::Quit(_) => Err(Error::Pulse("mainloop đã dừng".into())),
+        IterateResult::Quit(_) => Err(Error::Pulse(crate::t!("mainloop đã dừng"))),
         IterateResult::Err(e) => Err(Error::Pulse(e.to_string().unwrap_or_default())),
     }
 }

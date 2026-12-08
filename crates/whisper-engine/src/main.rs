@@ -14,6 +14,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use serde_json::json;
+use switch_sound_core::{i18n, t};
 use whisper_rs::{
     FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext,
     WhisperVadContextParams, WhisperVadParams,
@@ -62,12 +63,13 @@ fn args() -> Args {
 }
 
 fn main() {
+    i18n::init_from_env();
     let a = args();
     let mut cp = WhisperContextParameters::default();
     cp.use_gpu(a.gpu);
     let ctx = match WhisperContext::new_with_params(&a.model, cp) {
         Ok(c) => c,
-        Err(e) => return emit(json!({"t": "error", "msg": format!("không nạp được Whisper: {e}")})),
+        Err(e) => return emit(json!({"t": "error", "msg": t!("không nạp được Whisper: {}", e)})),
     };
     let mut state = match ctx.create_state() {
         Ok(s) => s,
@@ -78,7 +80,7 @@ fn main() {
     vp.set_use_gpu(false); // VAD rất nhẹ, để CPU
     let mut vad = match WhisperVadContext::new(&a.vad, vp) {
         Ok(v) => v,
-        Err(e) => return emit(json!({"t": "error", "msg": format!("không nạp được VAD: {e}")})),
+        Err(e) => return emit(json!({"t": "error", "msg": t!("không nạp được VAD: {}", e)})),
     };
     emit(json!({"t": "ready", "gpu": a.gpu}));
 

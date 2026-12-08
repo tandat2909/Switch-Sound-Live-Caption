@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineStream, OnlineTransducerModelConfig};
 
 use crate::models;
+use switch_sound_core::t;
 use crate::SAMPLE_RATE;
 
 #[derive(Debug, Clone)]
@@ -76,10 +77,10 @@ pub fn load(id: &str) -> Result<Arc<OnlineRecognizer>, String> {
     if let Some(r) = cache().lock().unwrap().get(id).and_then(Weak::upgrade) {
         return Ok(r);
     }
-    let entry = models::speech(id).ok_or_else(|| format!("không có model '{id}'"))?;
+    let entry = models::speech(id).ok_or_else(|| t!("không có model '{}'", id))?;
     let dir = entry.path();
     if !entry.is_installed() {
-        return Err(format!("chưa tải model {}", entry.label));
+        return Err(t!("chưa tải model {}", entry.label));
     }
     let c = compute();
     let mut cfg = OnlineRecognizerConfig::default();
@@ -98,7 +99,7 @@ pub fn load(id: &str) -> Result<Arc<OnlineRecognizer>, String> {
     cfg.rule1_min_trailing_silence = 2.0; // im lặng dài khi chưa nói gì
     cfg.rule2_min_trailing_silence = 0.7; // ngắt nghỉ sau khi đã nói -> chốt câu
     cfg.rule3_min_utterance_length = 20.0; // nói liền quá 20 s -> chốt câu
-    let rec = Arc::new(OnlineRecognizer::create(&cfg).ok_or("không nạp được model nhận dạng")?);
+    let rec = Arc::new(OnlineRecognizer::create(&cfg).ok_or_else(|| t!("không nạp được model nhận dạng"))?);
     let mut c = cache().lock().unwrap();
     c.retain(|_, w| w.strong_count() > 0);
     c.insert(id.to_string(), Arc::downgrade(&rec));
@@ -114,7 +115,7 @@ pub enum Transcriber {
 
 impl Transcriber {
     pub fn new(model_id: &str) -> Result<Self, String> {
-        let entry = models::speech(model_id).ok_or_else(|| format!("không có model '{model_id}'"))?;
+        let entry = models::speech(model_id).ok_or_else(|| t!("không có model '{}'", model_id))?;
         match entry.engine() {
             models::Engine::Zipformer => Ok(Transcriber::Zip(ZipEngine::new(model_id)?)),
             models::Engine::ZipformerOffline => {

@@ -13,3 +13,4 @@ path = "src/main.rs"
 [dependencies]
 whisper-rs = { version = "0.16", features = ["vulkan"] }
 serde_json.workspace = true
+switch-sound-core.workspace = true
