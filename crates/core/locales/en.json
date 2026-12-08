@@ -1,4 +1,13 @@
 {
+  "API key không hợp lệ hoặc không có quyền ({})": "Invalid API key or no permission ({})",
+  "Không tìm thấy (sai địa chỉ hoặc model): {}": "Not found (wrong address or model): {}",
+  "Vượt giới hạn gọi API, thử lại sau: {}": "API rate limit reached, try again later: {}",
+  "Lỗi máy chủ {}: {}": "Server error {}: {}",
+  "Không kết nối được: {}": "Cannot connect: {}",
+  "Phản hồi không hợp lệ: {}": "Invalid response: {}",
+  "Chưa nhập API key": "No API key entered",
+  "Nhà cung cấp này không hỗ trợ tính năng này": "This provider does not support this feature",
+  "Đã huỷ hoặc hết thời gian chờ": "Cancelled or timed out",
   "{} (chưa kết nối)": "{} (not connected)",
   "PipeWire · {} thiết bị": "PipeWire · {} devices",
   "Luồng {}/{} · {}": "Stream {}/{} · {}",
