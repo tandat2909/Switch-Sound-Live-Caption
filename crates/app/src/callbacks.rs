@@ -69,8 +69,27 @@ pub fn wire(ui: &AppWindow, tx: Sender<Cmd>, config: SharedConfig) {
     ui.on_toggle_device_mute(move |device| {
         let _ = t.send(Cmd::DeviceMute { device: device.into() });
     });
+    let t = tx.clone();
     ui.on_remove_rule(move |app| {
-        let _ = tx.send(Cmd::RemoveRule { app: app.into() });
+        let _ = t.send(Cmd::RemoveRule { app: app.into() });
+    });
+
+    // Ngôn ngữ giao diện
+    let (w, c, t) = (ui.as_weak(), config.clone(), tx.clone());
+    ui.on_set_language(move |lang| {
+        {
+            let mut cfg = c.lock().unwrap();
+            cfg.language = Some(lang.to_string());
+            if let Err(e) = cfg.save() {
+                eprintln!("không lưu được cấu hình: {e}");
+            }
+        }
+        crate::i18n::apply(&lang);
+        if let Some(ui) = w.upgrade() {
+            ui.set_language(lang);
+        }
+        // Vẽ lại các chuỗi tạo trong Rust (trạng thái, dòng phụ…) theo ngôn ngữ mới.
+        let _ = t.send(Cmd::Refresh);
     });
 
     // Phụ đề

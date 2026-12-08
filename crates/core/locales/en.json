@@ -1,0 +1,11 @@
+{
+  "{} (chưa kết nối)": "{} (not connected)",
+  "PipeWire · {} thiết bị": "PipeWire · {} devices",
+  "Luồng {}/{} · {}": "Stream {}/{} · {}",
+  " · tạm dừng": " · paused",
+  "{} luồng · {}": "{} streams · {}",
+  "Jack tai nghe: đã cắm": "Headphone jack: plugged in",
+  "Jack tai nghe: chưa cắm": "Headphone jack: unplugged",
+  "Jack tai nghe": "Headphone jack",
+  "đang phát": "playing"
+}

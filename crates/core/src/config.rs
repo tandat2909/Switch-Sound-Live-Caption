@@ -39,6 +39,9 @@ pub struct Config {
     /// Kiểu chữ của phụ đề nổi.
     #[serde(default)]
     pub caption_style: CaptionStyle,
+    /// Ngôn ngữ giao diện: "vi" (mặc định) | "en" | "system".
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 /// Kiểu hiển thị phụ đề nổi: cỡ chữ, phông, màu chữ / bản dịch / nền.
@@ -77,7 +80,7 @@ fn yes() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default() }
+        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None }
     }
 }
 

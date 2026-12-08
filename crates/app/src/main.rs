@@ -24,6 +24,7 @@ use switch_sound_core::Config;
 mod callbacks;
 mod captions;
 mod commands;
+mod i18n;
 mod media;
 mod settings_page;
 mod sni;
@@ -56,6 +57,10 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     callbacks::wire(&ui, tx.clone(), config.clone());
     tray_popup::setup(&ui, tx, config.clone())?;
+    // Ngôn ngữ giao diện: phải chọn sau khi đã tạo cửa sổ Slint.
+    let lang = i18n::setting(&config.lock().unwrap());
+    i18n::apply(&lang);
+    ui.set_language(lang.into());
     tray::start(&ui);
     worker::spawn_watcher(ui.as_weak(), config.clone());
     worker::spawn_worker(ui.as_weak(), config, rx);

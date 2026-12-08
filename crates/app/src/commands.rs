@@ -23,6 +23,8 @@ pub enum Cmd {
     GroupMute { app: String },
     /// MPRIS đổi (tab / bài mới): ghép lại luồng với tab, áp thiết bị đã nhớ.
     MediaSync,
+    /// Chỉ vẽ lại giao diện (VD: vừa đổi ngôn ngữ).
+    Refresh,
     /// Bỏ nhớ thiết bị cho tab của luồng.
     ForgetTab { stream: u32 },
 }
@@ -171,6 +173,7 @@ pub fn run_cmd(be: &mut Backend, config: &SharedConfig, cmd: Cmd) -> switch_soun
             }
         }
         Cmd::MediaSync => crate::media::sync(be)?,
+        Cmd::Refresh => {}
         Cmd::ForgetTab { stream } => crate::media::forget(stream),
     }
     Ok(())
