@@ -168,12 +168,10 @@ mod tests {
     }
 }
 
+/// Giống `switch_sound_caption::models::translate_dir()` (Linux: ~/.local/share/switch-sound/models/translate).
 fn default_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("switch-sound/models/translate")
+    let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
+    base.join("switch-sound").join("models").join("translate")
 }
 
 fn main() -> Result<()> {

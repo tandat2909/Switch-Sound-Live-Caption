@@ -6,6 +6,7 @@ license.workspace = true
 description = "Phụ đề trực tiếp chạy local: thu âm từng luồng, nhận dạng giọng nói, dịch"
 
 [dependencies]
+dirs = "7"
 switch-sound-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

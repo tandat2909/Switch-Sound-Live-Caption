@@ -12,6 +12,7 @@ name = "switch-sound-translate"
 path = "src/main.rs"
 
 [dependencies]
+dirs = "7"
 ct2rs = { version = "0.11", default-features = false, features = ["ruy", "all-tokenizers"] }
 serde = { workspace = true }
 serde_json.workspace = true
