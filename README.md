@@ -1,6 +1,6 @@
 # Switch Sound — Live Caption
 
-Ứng dụng Linux (Rust + Slint) để **chọn thiết bị phát âm thanh cho từng ứng dụng / từng luồng**
+Ứng dụng Linux (Rust + Slint; bản Windows đang thử nghiệm) để **chọn thiết bị phát âm thanh cho từng ứng dụng / từng luồng**
 và **làm phụ đề trực tiếp chạy hoàn toàn trên máy** (nhận dạng giọng nói + dịch, không gửi dữ liệu đi đâu).
 
 ## Tính năng
@@ -21,6 +21,7 @@ và **làm phụ đề trực tiếp chạy hoàn toàn trên máy** (nhận d�
 
 - Linux x86_64 dùng PipeWire (pipewire-pulse) hoặc PulseAudio.
 - Đã thử trên Linux Mint 22.3 (Cinnamon); gói `.deb` cài được trên Ubuntu 22.04+, Linux Mint 21+, Debian 12+.
+- Windows 10 2004+ / Windows 11 x64 (thử nghiệm, xem [Build trên Windows](#build-trên-windows)).
 
 ## Build (trong Docker, máy không cần cài Rust)
 
@@ -29,6 +30,50 @@ và **làm phụ đề trực tiếp chạy hoàn toàn trên máy** (nhận d�
 ./build.sh test            # chạy test
 ./build-deb.sh             # đóng gói dist/switch-sound_<version>_amd64.deb
 ```
+
+## Build trên Windows
+
+Bản Windows (thử nghiệm) build tay trên máy Windows 10 2004+ / Windows 11 x64, không build chéo từ Linux.
+
+1. Cài công cụ (PowerShell, mở lại cửa sổ sau khi cài xong):
+
+   ```powershell
+   winget install Rustlang.Rustup
+   rustup default stable-x86_64-pc-windows-msvc
+   winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   winget install LLVM.LLVM
+   winget install Kitware.CMake
+   winget install KhronosGroup.VulkanSDK
+   winget install Git.Git
+   winget install NSIS.NSIS
+   ```
+
+2. Build và đóng gói:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\build-windows.ps1            # build + .zip + trình cài đặt
+   powershell -ExecutionPolicy Bypass -File .\build-windows.ps1 -Jobs 4    # giới hạn số job
+   powershell -ExecutionPolicy Bypass -File .\build-windows.ps1 -SkipInstaller   # không cần NSIS
+   ```
+
+   Script kiểm tra đủ công cụ trước khi build (thiếu thì in lệnh `winget` để cài). Kết quả trong `dist\`:
+
+   | File | Nội dung |
+   |---|---|
+   | `switch-sound-windows-x64\` | 4 file `.exe` (`switch-sound-gui`, `switch-sound`, `switch-sound-translate`, `switch-sound-whisper`), DLL đi kèm, giấy phép, icon |
+   | `switch-sound-<version>-windows-x64.zip` | bản chạy không cần cài |
+   | `switch-sound-<version>-windows-x64-setup.exe` | trình cài đặt (cho người dùng hiện tại, không cần quyền quản trị; tuỳ chọn khởi động cùng Windows) |
+
+Giới hạn đã biết trên Windows:
+
+- **Chưa ký số**: lần đầu chạy, SmartScreen cảnh báo → "Thông tin thêm" → "Vẫn chạy".
+- **Chưa phát một luồng ra nhiều thiết bị** (cần thu lại rồi phát lại, trễ 20–50 ms; chưa làm). Chọn một thiết bị thì chuyển thẳng.
+- Chuyển thiết bị cho từng app và đặt thiết bị mặc định dùng **API không công khai** của Windows
+  (`IAudioPolicyConfigFactory`, `IPolicyConfig`, như EarTrumpet / SoundSwitch). Bản Windows sau có thể đổi,
+  khi đó thao tác báo lỗi chứ không hỏng gì. App tự chọn thiết bị trong cài đặt riêng của nó thì không đổi theo.
+- Không có trạng thái cắm / rút jack từng cổng và đổi cổng: mỗi cổng (loa, tai nghe) là một thiết bị riêng.
+- Phụ đề thu âm theo tiến trình (process loopback, Windows 10 2004+): trình duyệt chỉ có một luồng âm thanh cho mọi tab.
+- Tên bài / ảnh bìa lấy qua SMTC, ghép theo tên ứng dụng; không nhớ thiết bị theo từng tab. Firefox không ghép được.
 
 ## Cài
 
@@ -42,7 +87,7 @@ sudo apt install ./dist/switch-sound_*_amd64.deb
 
 | Thư mục | Nội dung |
 |---|---|
-| `crates/core` | Điều khiển âm thanh qua giao thức PulseAudio: thiết bị, luồng, sink gộp, quy tắc, theo dõi sự kiện |
+| `crates/core` | Điều khiển âm thanh: PulseAudio (Linux), WASAPI (Windows); thiết bị, luồng, sink gộp, quy tắc, theo dõi sự kiện |
 | `crates/cli` | Công cụ dòng lệnh `switch-sound` |
 | `crates/app` | Giao diện Slint (`switch-sound-gui`), icon khay, phụ đề, trang Mô hình AI |
 | `crates/caption` | Phụ đề: thu âm từng luồng, nhận dạng, phiên phụ đề, tải model, xuất file |
