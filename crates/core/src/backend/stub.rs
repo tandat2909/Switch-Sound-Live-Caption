@@ -1,5 +1,5 @@
 //! Backend giả cho hệ điều hành chưa hỗ trợ: mọi thao tác trả về [`Error::Unsupported`].
-//! Sẽ được thay bằng `wasapi.rs` (Windows) và `coreaudio.rs` (macOS).
+//! Windows dùng `wasapi.rs`; macOS sẽ dùng `coreaudio.rs`.
 
 use super::{AudioBackend, Caps};
 use crate::error::{Error, Result};

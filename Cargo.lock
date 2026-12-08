@@ -5733,6 +5733,8 @@ dependencies = [
  "libpulse-binding",
  "serde",
  "serde_json",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
