@@ -53,7 +53,14 @@ fn gpu_rows() -> (Vec<GpuRow>, bool) {
             GpuRow {
                 name: format!("{} · {}", g.vendor, g.driver).into(),
                 ok,
-                status: if ok { t!("Vulkan sẵn sàng") } else { t!("Không dùng được") }.into(),
+                status: if !ok {
+                    t!("Không dùng được")
+                } else if cfg!(target_os = "macos") {
+                    t!("Metal sẵn sàng")
+                } else {
+                    t!("Vulkan sẵn sàng")
+                }
+                .into(),
                 note: g.note.into(),
             }
         })

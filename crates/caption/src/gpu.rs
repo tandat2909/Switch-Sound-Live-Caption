@@ -1,4 +1,6 @@
-//! Phát hiện GPU có thể chạy Whisper qua Vulkan (Intel, AMD, NVIDIA) — không cần CUDA.
+//! Phát hiện GPU có thể chạy Whisper: Linux qua Vulkan (Intel, AMD, NVIDIA) — không cần CUDA;
+//! macOS qua Metal.
+#![cfg_attr(target_os = "macos", allow(dead_code, unused_imports))]
 
 use std::path::Path;
 
@@ -21,7 +23,16 @@ fn icd_exists(prefix: &str) -> bool {
     })
 }
 
+/// macOS: Whisper chạy GPU qua Metal (whisper-rs feature `metal`), máy Mac nào cũng có.
+/// Trường `vulkan` ở đây nghĩa là "GPU dùng được cho Whisper".
+#[cfg(target_os = "macos")]
+pub fn detect() -> Vec<GpuInfo> {
+    let vendor = if cfg!(target_arch = "aarch64") { "Apple" } else { "Mac" };
+    vec![GpuInfo { vendor, driver: "Metal".into(), vulkan: true, note: "" }]
+}
+
 /// Các card đồ hoạ trong /sys/class/drm và khả năng chạy Vulkan.
+#[cfg(not(target_os = "macos"))]
 pub fn detect() -> Vec<GpuInfo> {
     let mut out = Vec::new();
     let Ok(rd) = std::fs::read_dir("/sys/class/drm") else { return out };
@@ -65,7 +76,14 @@ pub fn detect() -> Vec<GpuInfo> {
     out
 }
 
+/// Máy có thư viện Vulkan (loader) không. macOS: Metal luôn có sẵn.
+#[cfg(target_os = "macos")]
+pub fn vulkan_loader() -> bool {
+    true
+}
+
 /// Máy có thư viện Vulkan (loader) không.
+#[cfg(not(target_os = "macos"))]
 pub fn vulkan_loader() -> bool {
     ["/usr/lib/x86_64-linux-gnu/libvulkan.so.1", "/usr/lib/libvulkan.so.1", "/usr/lib64/libvulkan.so.1"]
         .iter()

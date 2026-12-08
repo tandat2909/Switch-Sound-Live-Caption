@@ -13,8 +13,15 @@ path = "src/main.rs"
 
 [dependencies]
 dirs = "7"
-ct2rs = { version = "0.11", default-features = false, features = ["ruy", "all-tokenizers"] }
 serde = { workspace = true }
 serde_json.workspace = true
 anyhow.workspace = true
 switch-sound-core.workspace = true
+
+# CTranslate2: ruy (int8 trên CPU, cả ARM lẫn x86). macOS thêm Apple Accelerate (BLAS float),
+# giống bản dựng chính thức của CTranslate2 cho Mac. Không dùng feature mặc định (có CUDA).
+[target.'cfg(target_os = "macos")'.dependencies]
+ct2rs = { version = "0.11", default-features = false, features = ["ruy", "accelerate", "all-tokenizers"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ct2rs = { version = "0.11", default-features = false, features = ["ruy", "all-tokenizers"] }
