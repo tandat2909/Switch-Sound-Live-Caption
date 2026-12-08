@@ -22,3 +22,15 @@ pub mod whisper;
 
 /// Tần số lấy mẫu đưa vào model nhận dạng.
 pub const SAMPLE_RATE: u32 = 16_000;
+
+/// Windows: tiến trình phụ (Whisper, dịch) không mở cửa sổ console riêng
+/// (app giao diện chạy ở subsystem "windows" nên không có console để dùng chung).
+pub fn no_console(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}

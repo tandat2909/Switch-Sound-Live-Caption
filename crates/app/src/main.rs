@@ -17,6 +17,9 @@
 //! - `media`: Media Session (MPRIS / SMTC trên Windows) — tên bài, ảnh bìa, nhớ thiết bị theo tab.
 //! - `settings_page`: trang Cài đặt (bộ xử lý, lưu trữ, model AI).
 
+// Windows (bản release): app giao diện, không mở cửa sổ console kèm theo.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
