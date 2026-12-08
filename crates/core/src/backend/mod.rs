@@ -1,6 +1,7 @@
 //! Lớp điều khiển âm thanh theo nền tảng.
 //!
 //! - Linux: [`pulse::PulseBackend`] (giao thức PulseAudio, chạy trên pipewire-pulse).
+//! - macOS 14.2+: `coreaudio::CoreAudioBackend` (Core Audio, chuyển ứng dụng bằng process tap).
 //! - Hệ điều hành khác: [`stub::StubBackend`], mọi thao tác trả về [`crate::Error::Unsupported`]
 //!   (giữ cho crate biên dịch được trong lúc chờ bản WASAPI / CoreAudio).
 //!
@@ -17,12 +18,27 @@ pub use pulse::{percent_to_volume, volume_to_percent, PulseBackend};
 #[cfg(target_os = "linux")]
 pub type Backend = PulseBackend;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub mod coreaudio;
+#[cfg(target_os = "macos")]
+pub mod coreaudio_route;
+#[cfg(target_os = "macos")]
+mod coreaudio_sys;
+#[cfg(target_os = "macos")]
+pub use coreaudio::CoreAudioBackend;
+/// Backend của nền tảng hiện tại.
+#[cfg(target_os = "macos")]
+pub type Backend = CoreAudioBackend;
+/// Phần thuần của backend macOS (test chạy được trên mọi hệ điều hành).
+#[cfg(any(target_os = "macos", test))]
+pub mod coreaudio_util;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub mod stub;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub use stub::StubBackend;
 /// Backend của nền tảng hiện tại.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub type Backend = StubBackend;
 
 /// Giới hạn âm lượng tối đa cho phép (phần trăm).

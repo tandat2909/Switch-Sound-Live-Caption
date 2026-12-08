@@ -99,6 +99,7 @@ fn run() -> Result<()> {
             for s in found {
                 println!("→ #{} {}: {}", s.index, s.display_name(), labels.join(" + "));
             }
+            hold_routes();
         }
         Cmd::Default { device, move_all } => {
             let devices = be.devices()?;
@@ -112,6 +113,7 @@ fn run() -> Result<()> {
                         println!("→ #{} {}", s.index, s.display_name());
                     }
                 }
+                hold_routes();
             }
         }
         Cmd::Port { device, port } => {
@@ -158,6 +160,22 @@ fn run() -> Result<()> {
     }
     Ok(())
 }
+
+/// macOS: chuyển ứng dụng bằng process tap chỉ có hiệu lực khi tiến trình tạo ra nó còn chạy
+/// (thoát thì macOS gỡ tap, ứng dụng về thiết bị của nó), nên lệnh giữ chạy tới khi Ctrl+C.
+#[cfg(target_os = "macos")]
+fn hold_routes() {
+    println!(
+        "{}",
+        t!("macOS: giữ lệnh này chạy để giữ chuyển âm thanh (Ctrl+C để dừng). App Switch Sound đang mở thì tự giữ, không cần lệnh này.")
+    );
+    loop {
+        std::thread::park();
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hold_routes() {}
 
 fn print_list(devices: &[Device], streams: &[Stream]) {
     println!("{}", t!("THIẾT BỊ PHÁT"));
