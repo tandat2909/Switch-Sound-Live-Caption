@@ -28,6 +28,10 @@ opener = "0.9"
 # Hộp thoại chọn file gốc của hệ điều hành; trên Linux qua xdg-desktop-portal (không cần GTK).
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
+# Icon trên thanh menu của macOS (Linux dùng StatusNotifierItem tự viết trong sni.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = { version = "0.21", default-features = false }
+
 [build-dependencies]
 slint-build = "1"
 
