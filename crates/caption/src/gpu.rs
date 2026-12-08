@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+#[cfg_attr(windows, allow(unused_imports))]
 use switch_sound_core::i18n;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -13,6 +14,7 @@ pub struct GpuInfo {
     pub note: &'static str,
 }
 
+#[cfg(not(windows))]
 fn icd_exists(prefix: &str) -> bool {
     ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d"].iter().any(|d| {
         std::fs::read_dir(d)
@@ -21,7 +23,24 @@ fn icd_exists(prefix: &str) -> bool {
     })
 }
 
+/// Windows: không đọc từng card; driver đồ hoạ của Intel / AMD / NVIDIA trên Windows đều kèm
+/// Vulkan, nên có `vulkan-1.dll` (Vulkan loader) là coi như dùng được. whisper.cpp tự chọn card.
+#[cfg(windows)]
+pub fn detect() -> Vec<GpuInfo> {
+    if !vulkan_loader() {
+        return Vec::new();
+    }
+    vec![GpuInfo { vendor: "Vulkan", driver: "vulkan-1.dll".into(), vulkan: true, note: "" }]
+}
+
+#[cfg(windows)]
+pub fn vulkan_loader() -> bool {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    Path::new(&root).join("System32").join("vulkan-1.dll").exists()
+}
+
 /// Các card đồ hoạ trong /sys/class/drm và khả năng chạy Vulkan.
+#[cfg(not(windows))]
 pub fn detect() -> Vec<GpuInfo> {
     let mut out = Vec::new();
     let Ok(rd) = std::fs::read_dir("/sys/class/drm") else { return out };
@@ -66,6 +85,7 @@ pub fn detect() -> Vec<GpuInfo> {
 }
 
 /// Máy có thư viện Vulkan (loader) không.
+#[cfg(not(windows))]
 pub fn vulkan_loader() -> bool {
     ["/usr/lib/x86_64-linux-gnu/libvulkan.so.1", "/usr/lib/libvulkan.so.1", "/usr/lib64/libvulkan.so.1"]
         .iter()

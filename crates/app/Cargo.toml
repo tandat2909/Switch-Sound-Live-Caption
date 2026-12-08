@@ -20,13 +20,26 @@ switch-sound-ai = { path = "../ai" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
 slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "unstable-winit-030"] }
-
-zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 dirs = "7"
 fontdb = "0.24"
 opener = "0.9"
 # Hộp thoại chọn file gốc của hệ điều hành; trên Linux qua xdg-desktop-portal (không cần GTK).
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+
+# Linux: icon khay (StatusNotifierItem), MPRIS, kiểm tra xdg-desktop-portal qua D-Bus.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+# Windows: icon khay và tên bài / ảnh bìa (SMTC).
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.28", default-features = false }
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_System_Com",
+] }
 
 [build-dependencies]
 slint-build = "1"
