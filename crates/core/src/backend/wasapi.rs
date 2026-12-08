@@ -18,6 +18,7 @@
 //!   để khỏi phải viết đối tượng COM gọi ngược từ luồng khác).
 //!
 //! Không có trên Windows: sink gộp (phát ra nhiều thiết bị), trạng thái jack, đổi cổng.
+//! Thu âm từng ứng dụng cho phụ đề nằm ở `switch-sound-caption` (process loopback).
 
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -550,11 +551,13 @@ impl AudioBackend for WasapiBackend {
             per_app_route: true,
             stream_volume: true,
             set_default: true,
-            // Chưa làm: phát ra nhiều thiết bị (loopback ở chế độ người dùng), thu âm từng luồng.
+            // Thu âm theo tiến trình (process loopback, Windows 10 2004+), xem caption/capture/wasapi.rs.
+            per_stream_capture: true,
+            // Chưa làm: phát ra nhiều thiết bị (thu lại rồi phát lại ở chế độ người dùng).
             multi_device: false,
+            // Windows không báo trạng thái jack; mỗi cổng là một endpoint riêng.
             jack_detect: false,
             port_switch: false,
-            per_stream_capture: false,
         }
     }
 

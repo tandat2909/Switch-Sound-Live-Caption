@@ -11,9 +11,10 @@
 //! - `worker`: luồng nền watcher + worker.
 //! - `view_model`: dữ liệu lõi -> model Slint, nhóm luồng theo ứng dụng.
 //! - `callbacks`: nối callback của cửa sổ chính.
-//! - `tray`, `tray_popup`, `sni`: icon khay và popup chuyển nhanh (khay mới có trên Linux).
+//! - `tray`, `tray_popup`, `sni`: icon khay và popup chuyển nhanh (Linux: StatusNotifierItem,
+//!   Windows: crate `tray-icon`).
 //! - `captions`: cửa sổ phụ đề và phụ đề nổi.
-//! - `media`: Media Session (MPRIS) — tên bài, ảnh bìa, nhớ thiết bị theo tab.
+//! - `media`: Media Session (MPRIS / SMTC trên Windows) — tên bài, ảnh bìa, nhớ thiết bị theo tab.
 //! - `settings_page`: trang Cài đặt (bộ xử lý, lưu trữ, model AI).
 
 use std::sync::mpsc;
@@ -34,7 +35,10 @@ mod summary_window;
 mod sni;
 #[cfg(target_os = "linux")]
 mod tray;
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+#[path = "tray_win.rs"]
+mod tray;
+#[cfg(all(not(target_os = "linux"), not(windows)))]
 #[path = "tray_stub.rs"]
 mod tray;
 mod tray_popup;
