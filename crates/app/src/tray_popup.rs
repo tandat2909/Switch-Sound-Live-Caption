@@ -23,6 +23,19 @@ thread_local! {
     static POPUP_HOVER: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Khả năng của backend -> popup khay (global riêng của cửa sổ popup).
+pub fn apply_caps(caps: switch_sound_core::Caps) {
+    POPUP.with(|p| {
+        if let Some(p) = p.borrow().as_ref() {
+            let g = p.global::<crate::PlatformCaps>();
+            g.set_multi_device(caps.multi_device);
+            g.set_stream_capture(caps.per_stream_capture);
+            g.set_set_default(caps.set_default);
+            g.set_stream_volume(caps.stream_volume);
+        }
+    });
+}
+
 pub fn setup(ui: &AppWindow, tx: Sender<Cmd>, config: SharedConfig) -> Result<(), slint::PlatformError> {
     let popup = create_as(WinKind::Popup, TrayPopup::new)?;
     // Dùng chung model với cửa sổ chính: cập nhật một lần, hai nơi cùng thấy.

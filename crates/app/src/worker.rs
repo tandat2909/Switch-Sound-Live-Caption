@@ -29,6 +29,9 @@ fn watch_loop(ui: &Weak<AppWindow>, config: &SharedConfig) -> switch_sound_core:
         engine::apply_all(&mut be, &cfg)?;
     }
     let mut watcher = Watcher::new(&mut be)?;
+    // Ẩn trên giao diện những tính năng nền tảng không có.
+    let caps = be.capabilities();
+    let _ = ui.upgrade_in_event_loop(move |ui| crate::view_model::apply_caps(&ui, caps));
     push(ui, &mut be, config)?;
     loop {
         let events = watcher.next(&mut be)?;
