@@ -55,7 +55,7 @@ cmd_check() {
     for l in $libs; do
       case "$l" in
         libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2|libgcc_s.so.1|\
-        libstdc++.so.6|libpulse.so.0|libfontconfig.so.1|libvulkan.so.1) ;;
+        libstdc++.so.6|libpulse.so.0|libfontconfig.so.1|libvulkan.so.1|libdbus-1.so.3) ;;
         *) echo "  !! $b cần $l: chưa chắc có cùng soname trên các distro, nên link tĩnh" >&2; bad=1 ;;
       esac
     done
