@@ -446,8 +446,8 @@ component Chip inherits Rectangle {
     }
     TipTrigger {
         text: root.multi
-            ? (root.chip.selected ? "Bỏ " + root.chip.label + " khỏi các thiết bị đang phát" : "Phát thêm ra " + root.chip.label)
-            : (root.chip.selected ? "Đang phát ra " + root.chip.label : "Chuyển sang " + root.chip.label);
+            ? (root.chip.selected ? @tr("Bỏ {} khỏi các thiết bị đang phát", root.chip.label) : @tr("Phát thêm ra {}", root.chip.label))
+            : (root.chip.selected ? @tr("Đang phát ra {}", root.chip.label) : @tr("Chuyển sang {}", root.chip.label));
         hover: ta.has-hover;
         pressed: ta.pressed;
         at: root.absolute-position;
@@ -739,7 +739,7 @@ component SettingsCard inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/plus.svg");
                 label: root.action-label;
-                tooltip: "Thêm model của riêng bạn";
+                tooltip: @tr("Thêm model của riêng bạn");
                 clicked => { root.action(); }
             }
         }
@@ -892,7 +892,7 @@ component ModelItem inherits Rectangle {
                 }
                 if !root.m.builtin: Badge {
                     y: (parent.height - self.height) / 2;
-                    label: "Tự thêm";
+                    label: @tr("Tự thêm");
                     fg: Theme.brand-pink;
                     bg: Theme.brand-purple.with-alpha(0.16);
                 }
@@ -939,7 +939,7 @@ component ModelItem inherits Rectangle {
         }
 
         if root.m.busy: Text {
-            text: root.m.progress >= 0 ? root.m.progress + "%" : "...";
+            text: root.m.progress >= 0 ? @tr("{}%", root.m.progress) : "...";
             color: Theme.muted;
             font-size: 12px;
             font-weight: 600;
@@ -948,15 +948,15 @@ component ModelItem inherits Rectangle {
         if !root.m.installed && !root.m.busy: TextButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/download.svg");
-            label: "Tải về";
-            tooltip: "Tải model về máy";
+            label: @tr("Tải về");
+            tooltip: @tr("Tải model về máy");
             clicked => { root.download(); }
         }
         if root.m.installed && !root.m.busy: IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/folder.svg");
-            label: "Mở thư mục model " + root.m.label;
-            tooltip: "Mở thư mục";
+            label: @tr("Mở thư mục model {}", root.m.label);
+            tooltip: @tr("Mở thư mục");
             idle-fg: Theme.muted;
             hover-fg: Theme.text;
             clicked => { root.open-folder(); }
@@ -964,8 +964,8 @@ component ModelItem inherits Rectangle {
         if root.m.installed && !root.m.busy && !root.m.local: IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/trash.svg");
-            label: "Xoá file model " + root.m.label;
-            tooltip: "Xoá model";
+            label: @tr("Xoá file model {}", root.m.label);
+            tooltip: @tr("Xoá model");
             idle-fg: Theme.danger;
             hover-fg: #FF6B7F;
             hover-bg: Theme.danger.with-alpha(0.14);
@@ -974,8 +974,8 @@ component ModelItem inherits Rectangle {
         if !root.m.builtin && !root.m.busy: IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/close.svg");
-            label: "Gỡ " + root.m.label + " khỏi danh sách";
-            tooltip: "Gỡ khỏi danh sách";
+            label: @tr("Gỡ {} khỏi danh sách", root.m.label);
+            tooltip: @tr("Gỡ khỏi danh sách");
             idle-fg: Theme.muted;
             clicked => { root.remove(); }
         }
@@ -1120,7 +1120,7 @@ component AppRow inherits Rectangle {
             if (root.count > 1) { root.toggle-expand(); }
         }
         accessible-role: button;
-        accessible-label: root.count > 1 ? (root.expanded ? "Thu gọn " : "Mở rộng ") + root.count + " luồng của " + root.app.name : root.app.name;
+        accessible-label: root.count > 1 ? (root.expanded ? @tr("Thu gọn {} luồng của {}", root.count, root.app.name) : @tr("Mở rộng {} luồng của {}", root.count, root.app.name)) : root.app.name;
         accessible-action-default => { if (root.count > 1) { root.toggle-expand(); } }
     }
 
@@ -1199,7 +1199,7 @@ component AppRow inherits Rectangle {
                         padding-right: 6px;
                         spacing: 4px;
                         Text {
-                            text: "Nhớ theo tab";
+                            text: @tr("Nhớ theo tab");
                             color: tagta.has-hover ? Theme.danger : Theme.brand-cyan;
                             font-size: 10px;
                             font-weight: 600;
@@ -1216,11 +1216,11 @@ component AppRow inherits Rectangle {
                         mouse-cursor: pointer;
                         clicked => { root.forget-tab(); }
                         accessible-role: button;
-                        accessible-label: "Bỏ nhớ thiết bị cho tab này";
+                        accessible-label: @tr("Bỏ nhớ thiết bị cho tab này");
                         accessible-action-default => { root.forget-tab(); }
                     }
                     TipTrigger {
-                        text: "Bấm để bỏ nhớ thiết bị cho tab này";
+                        text: @tr("Bấm để bỏ nhớ thiết bị cho tab này");
                         hover: tagta.has-hover;
                         pressed: tagta.pressed;
                         at: tag.absolute-position;
@@ -1237,7 +1237,7 @@ component AppRow inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
             }
             Text {
-                text: root.mixed ? root.app.sub + " · thiết bị khác nhau" : root.app.sub;
+                text: root.mixed ? @tr("{} · thiết bị khác nhau", root.app.sub) : root.app.sub;
                 color: Theme.dim;
                 font-size: 12px;
                 overflow: elide;
@@ -1265,7 +1265,7 @@ component AppRow inherits Rectangle {
         IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/combine.svg");
-            label: "Phát ra nhiều thiết bị";
+            label: @tr("Phát ra nhiều thiết bị");
             active: root.multi;
             active-bg: Theme.text;
             active-fg: Theme.ink;
@@ -1277,13 +1277,13 @@ component AppRow inherits Rectangle {
             width: 92px;
             value: root.app.volume;
             fill: root.app.chips.length > 0 ? Theme.accent : Theme.text;
-            label: "Âm lượng " + root.app.name;
+            label: @tr("Âm lượng {}", root.app.name);
             changed(v) => { root.volume(v); }
         }
 
         Text {
             width: 40px;
-            text: root.app.volume + "%";
+            text: @tr("{}%", root.app.volume);
             color: #C4CAD6;
             font-size: 13px;
             horizontal-alignment: right;
@@ -1293,7 +1293,7 @@ component AppRow inherits Rectangle {
         IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/captions.svg");
-            label: "Phụ đề trực tiếp cho " + root.app.name;
+            label: @tr("Phụ đề trực tiếp cho {}", root.app.name);
             idle-fg: Theme.muted;
             clicked => { root.caption(); }
         }
@@ -1301,7 +1301,7 @@ component AppRow inherits Rectangle {
         IconButton {
             y: (parent.height - self.height) / 2;
             icon: root.app.muted ? @image-url("icons/mute.svg") : @image-url("icons/volume.svg");
-            label: root.app.muted ? "Bật tiếng " + root.app.name : "Tắt tiếng " + root.app.name;
+            label: root.app.muted ? @tr("Bật tiếng {}", root.app.name) : @tr("Tắt tiếng {}", root.app.name);
             active: root.app.muted;
             active-bg: #3A1F24;
             active-fg: Theme.danger;
@@ -1312,7 +1312,7 @@ component AppRow inherits Rectangle {
         if !root.child: IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/pin.svg");
-            label: root.app.pinned ? "Bỏ ghim " + root.app.name : "Ghim thiết bị cho " + root.app.name;
+            label: root.app.pinned ? @tr("Bỏ ghim {}", root.app.name) : @tr("Ghim thiết bị cho {}", root.app.name);
             active: root.app.pinned;
             clicked => { root.pin(); }
         }
@@ -1369,7 +1369,7 @@ component DeviceCard inherits Card {
                         padding-left: 7px;
                         padding-right: 7px;
                         Text {
-                            text: "Mặc định";
+                            text: @tr("Mặc định");
                             color: Theme.ink;
                             font-size: 11px;
                             font-weight: 600;
@@ -1379,7 +1379,7 @@ component DeviceCard inherits Card {
                 }
             }
             Text {
-                text: root.dev.kind-label + " · " + root.dev.count + " ứng dụng";
+                text: @tr("{} · {} ứng dụng", root.dev.kind-label, root.dev.count);
                 color: Theme.dim;
                 font-size: 12px;
             }
@@ -1398,7 +1398,7 @@ component DeviceCard inherits Card {
         }
 
         Text {
-            text: root.dev.muted ? "Tắt" : root.dev.volume + "%";
+            text: root.dev.muted ? @tr("Tắt") : @tr("{}%", root.dev.volume);
             color: #C4CAD6;
             font-size: 13px;
             vertical-alignment: center;
@@ -1485,6 +1485,8 @@ export component AppWindow inherits Window {
     in property <[AppGroup]> groups;
     // Trang Cài đặt
     in-out property <int> settings-tab: 0;
+    // Ngôn ngữ giao diện: "vi" | "en" | "system"
+    in property <string> language: "vi";
     in property <[ModelRow]> speech-models;
     in property <string> speech-installed;
     in property <string> translate-installed;
@@ -1505,14 +1507,14 @@ export component AppWindow inherits Window {
     in property <int> cap-opacity: 78;
     in property <int> cap-lines: 2;
     property <[SwatchData]> text-swatches: [
-        { c: #FFFFFF, n: "Trắng" }, { c: #FFE27A, n: "Vàng" }, { c: #22E6FF, n: "Xanh ngọc" },
-        { c: #4ADE80, n: "Xanh lá" }, { c: #FF9AA8, n: "Hồng" }, { c: #C4B5FD, n: "Tím nhạt" },
-        { c: #F2A541, n: "Cam" }, { c: #0E1014, n: "Đen" },
+        { c: #FFFFFF, n: @tr("Trắng") }, { c: #FFE27A, n: @tr("Vàng") }, { c: #22E6FF, n: @tr("Xanh ngọc") },
+        { c: #4ADE80, n: @tr("Xanh lá") }, { c: #FF9AA8, n: @tr("Hồng") }, { c: #C4B5FD, n: @tr("Tím nhạt") },
+        { c: #F2A541, n: @tr("Cam") }, { c: #0E1014, n: @tr("Đen") },
     ];
     property <[SwatchData]> bg-swatches: [
-        { c: #080A0E, n: "Đen than" }, { c: #000000, n: "Đen" }, { c: #1F242E, n: "Xám đậm" },
-        { c: #0B2545, n: "Xanh đêm" }, { c: #2A1A3F, n: "Tím đậm" }, { c: #1F3A2E, n: "Xanh rêu" },
-        { c: #3A1F24, n: "Đỏ rượu" }, { c: #FFFFFF, n: "Trắng" },
+        { c: #080A0E, n: @tr("Đen than") }, { c: #000000, n: @tr("Đen") }, { c: #1F242E, n: @tr("Xám đậm") },
+        { c: #0B2545, n: @tr("Xanh đêm") }, { c: #2A1A3F, n: @tr("Tím đậm") }, { c: #1F3A2E, n: @tr("Xanh rêu") },
+        { c: #3A1F24, n: @tr("Đỏ rượu") }, { c: #FFFFFF, n: @tr("Trắng") },
     ];
     in-out property <bool> add-open;
     in-out property <string> add-kind: "zipformer";
@@ -1528,7 +1530,7 @@ export component AppWindow inherits Window {
     in property <bool> add-error;
     in property <bool> fallback: true;
     in property <bool> connected;
-    in property <string> status: "Đang kết nối...";
+    in property <string> status: @tr("Đang kết nối...");
     in-out property <int> page: 0;
 
     callback select-device(int, string, bool);  // stream, device-name, multi
@@ -1556,6 +1558,7 @@ export component AppWindow inherits Window {
     callback set-cap-font-size(int);
     callback set-cap-font(string);
     callback cap-font-search(string);
+    callback set-language(string);
     callback set-cap-text(color);
     callback set-cap-tr(color);
     callback set-cap-bg(color);
@@ -1604,7 +1607,7 @@ export component AppWindow inherits Window {
                         height: 40px;
                         image-fit: contain;
                         accessible-role: image;
-                        accessible-label: "Logo Switch Sound";
+                        accessible-label: @tr("Logo Switch Sound");
                     }
                     Text {
                         text: "Switch Sound";
@@ -1619,27 +1622,27 @@ export component AppWindow inherits Window {
                     spacing: 4px;
                     NavItem {
                         icon: @image-url("icons/apps.svg");
-                        label: "Ứng dụng";
+                        label: @tr("Ứng dụng");
                         badge: root.apps.length > 0 ? root.apps.length : "";
                         active: root.page == 0;
                         clicked => { root.page = 0; }
                     }
                     NavItem {
                         icon: @image-url("icons/headphones.svg");
-                        label: "Thiết bị";
+                        label: @tr("Thiết bị");
                         active: root.page == 1;
                         clicked => { root.page = 1; }
                     }
                     NavItem {
                         icon: @image-url("icons/rules.svg");
-                        label: "Quy tắc";
+                        label: @tr("Quy tắc");
                         badge: root.rules.length > 0 ? root.rules.length : "";
                         active: root.page == 2;
                         clicked => { root.page = 2; }
                     }
                     NavItem {
                         icon: @image-url("icons/sliders.svg");
-                        label: "Cài đặt";
+                        label: @tr("Cài đặt");
                         active: root.page == 3;
                         clicked => { root.page = 3; }
                     }
@@ -1655,7 +1658,7 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 8px;
                             Text {
-                                text: "Tự về loa máy khi Bluetooth ngắt";
+                                text: @tr("Tự về loa máy khi Bluetooth ngắt");
                                 color: Theme.text;
                                 font-size: 13px;
                                 font-weight: 600;
@@ -1666,12 +1669,12 @@ export component AppWindow inherits Window {
                             Toggle {
                                 y: (parent.height - self.height) / 2;
                                 on: root.fallback;
-                                label: "Tự về loa máy khi Bluetooth ngắt";
+                                label: @tr("Tự về loa máy khi Bluetooth ngắt");
                                 toggled => { root.toggle-fallback(); }
                             }
                         }
                         Text {
-                            text: "Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về.";
+                            text: @tr("Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về.");
                             color: Theme.dim;
                             font-size: 12px;
                             wrap: word-wrap;
@@ -1696,17 +1699,17 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     spacing: 4px;
                     Text {
-                        text: root.page == 0 ? "Ứng dụng đang phát" : root.page == 1 ? "Thiết bị phát" : root.page == 2 ? "Quy tắc đã ghim" : "Cài đặt";
+                        text: root.page == 0 ? @tr("Ứng dụng đang phát") : root.page == 1 ? @tr("Thiết bị phát") : root.page == 2 ? @tr("Quy tắc đã ghim") : @tr("Cài đặt");
                         color: Theme.text;
                         font-size: 26px;
                         font-weight: 700;
                         accessible-role: text;
                     }
                     Text {
-                        text: root.page == 0 ? "Chọn một hoặc nhiều thiết bị phát cho từng ứng dụng"
-                            : root.page == 1 ? "Đặt thiết bị mặc định và âm lượng cho từng thiết bị"
-                            : root.page == 2 ? "Ứng dụng được ghim sẽ luôn phát ra đúng các thiết bị này"
-                            : "Bộ xử lý, thư mục lưu trữ và model AI — mọi thứ chạy ngay trên máy";
+                        text: root.page == 0 ? @tr("Chọn một hoặc nhiều thiết bị phát cho từng ứng dụng")
+                            : root.page == 1 ? @tr("Đặt thiết bị mặc định và âm lượng cho từng thiết bị")
+                            : root.page == 2 ? @tr("Ứng dụng được ghim sẽ luôn phát ra đúng các thiết bị này")
+                            : @tr("Bộ xử lý, thư mục lưu trữ và model AI — mọi thứ chạy ngay trên máy");
                         color: #9AA3B5;
                         font-size: 14px;
                     }
@@ -1755,11 +1758,11 @@ export component AppWindow inherits Window {
 
                 HorizontalLayout {
                     SectionTitle {
-                        text: "ỨNG DỤNG";
+                        text: @tr("ỨNG DỤNG");
                         horizontal-stretch: 1;
                     }
                     Text {
-                        text: "Mỗi luồng chọn thiết bị riêng · ◎◎ phát ra nhiều thiết bị · ghim áp cho cả ứng dụng";
+                        text: @tr("Mỗi luồng chọn thiết bị riêng · ◎◎ phát ra nhiều thiết bị · ghim áp cho cả ứng dụng");
                         color: Theme.dim;
                         font-size: 12px;
                     }
@@ -1768,7 +1771,7 @@ export component AppWindow inherits Window {
                 if root.apps.length == 0: Card {
                     height: 140px;
                     Text {
-                        text: "Chưa có ứng dụng nào đang phát âm thanh.\nMở nhạc hoặc video, ứng dụng sẽ hiện ở đây.";
+                        text: @tr("Chưa có ứng dụng nào đang phát âm thanh.\nMở nhạc hoặc video, ứng dụng sẽ hiện ở đây.");
                         color: Theme.dim;
                         font-size: 14px;
                         horizontal-alignment: center;
@@ -1893,7 +1896,7 @@ export component AppWindow inherits Window {
                                         size: 14px;
                                     }
                                     Text {
-                                        text: "Mặc định";
+                                        text: @tr("Mặc định");
                                         color: Theme.kind-color(d.kind);
                                         font-size: 13px;
                                         font-weight: 600;
@@ -1912,7 +1915,7 @@ export component AppWindow inherits Window {
                                     padding-left: 14px;
                                     padding-right: 14px;
                                     Text {
-                                        text: "Đặt mặc định";
+                                        text: @tr("Đặt mặc định");
                                         color: Theme.text;
                                         font-size: 13px;
                                         font-weight: 600;
@@ -1924,7 +1927,7 @@ export component AppWindow inherits Window {
                                     clicked => { root.set-default(d.name); }
                                 }
                                 TipTrigger {
-                                    text: "Phát mọi âm thanh mới ra " + d.label;
+                                    text: @tr("Phát mọi âm thanh mới ra {}", d.label);
                                     hover: def-ta.has-hover;
                                     pressed: def-ta.pressed;
                                     at: parent.absolute-position;
@@ -1932,7 +1935,7 @@ export component AppWindow inherits Window {
                                     h: parent.height;
                                 }
                                 accessible-role: button;
-                                accessible-label: "Đặt " + d.label + " làm mặc định";
+                                accessible-label: @tr("Đặt {} làm mặc định", d.label);
                                 accessible-action-default => { root.set-default(d.name); }
                             }
                             VolumeSlider {
@@ -1940,12 +1943,12 @@ export component AppWindow inherits Window {
                                 width: 140px;
                                 value: d.volume;
                                 fill: Theme.kind-color(d.kind);
-                                label: "Âm lượng " + d.label;
+                                label: @tr("Âm lượng {}", d.label);
                                 changed(v) => { root.set-device-volume(d.name, v); }
                             }
                             Text {
                                 width: 40px;
-                                text: d.volume + "%";
+                                text: @tr("{}%", d.volume);
                                 color: #C4CAD6;
                                 font-size: 13px;
                                 horizontal-alignment: right;
@@ -1954,7 +1957,7 @@ export component AppWindow inherits Window {
                             IconButton {
                                 y: (parent.height - self.height) / 2;
                                 icon: d.muted ? @image-url("icons/mute.svg") : @image-url("icons/volume.svg");
-                                label: d.muted ? "Bật tiếng " + d.label : "Tắt tiếng " + d.label;
+                                label: d.muted ? @tr("Bật tiếng {}", d.label) : @tr("Tắt tiếng {}", d.label);
                                 active: d.muted;
                                 active-bg: #3A1F24;
                                 active-fg: Theme.danger;
@@ -1995,24 +1998,24 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             padding: 4px;
                             SettingsTab {
-                                label: "Chung";
+                                label: @tr("Chung");
                                 active: root.settings-tab == 0;
                                 clicked => { root.settings-tab = 0; }
                             }
                             SettingsTab {
-                                label: "Nhận dạng";
+                                label: @tr("Nhận dạng");
                                 count: root.speech-installed;
                                 active: root.settings-tab == 1;
                                 clicked => { root.settings-tab = 1; }
                             }
                             SettingsTab {
-                                label: "Dịch phụ đề";
+                                label: @tr("Dịch phụ đề");
                                 count: root.translate-installed;
                                 active: root.settings-tab == 2;
                                 clicked => { root.settings-tab = 2; }
                             }
                             SettingsTab {
-                                label: "Kiểu phụ đề";
+                                label: @tr("Kiểu phụ đề");
                                 active: root.settings-tab == 3;
                                 clicked => { root.settings-tab = 3; }
                             }
@@ -2032,14 +2035,57 @@ export component AppWindow inherits Window {
 
                         // ----- Chung -----
                         if root.settings-tab == 0: SettingsCard {
-                            icon: @image-url("icons/cpu.svg");
-                            title: "Bộ xử lý";
-                            subtitle: "Whisper chạy được trên GPU mọi hãng qua Vulkan, không cần CUDA. Zipformer và dịch chạy CPU.";
+                            icon: @image-url("icons/languages.svg");
+                            title: @tr("Ngôn ngữ");
+                            tint: Theme.ok;
                             SettingRow {
-                                title: "Chạy nhận dạng bằng";
+                                title: @tr("Ngôn ngữ giao diện");
+                                description: @tr("Áp dụng ngay, không cần khởi động lại.");
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        border-radius: 11px;
+                                        background: Theme.well;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding: 3px;
+                                            spacing: 2px;
+                                            // Tên ngôn ngữ luôn viết bằng chính ngôn ngữ đó (không dịch).
+                                            Pill {
+                                                label: "Tiếng Việt";
+                                                has-icon: false;
+                                                active: root.language == "vi";
+                                                clicked => { root.set-language("vi"); }
+                                            }
+                                            Pill {
+                                                label: "English";
+                                                has-icon: false;
+                                                active: root.language == "en";
+                                                clicked => { root.set-language("en"); }
+                                            }
+                                            Pill {
+                                                label: @tr("Theo hệ thống");
+                                                tooltip: @tr("Máy dùng tiếng Việt thì hiện tiếng Việt, còn lại hiện tiếng Anh");
+                                                has-icon: false;
+                                                active: root.language == "system";
+                                                clicked => { root.set-language("system"); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.settings-tab == 0: SettingsCard {
+                            icon: @image-url("icons/cpu.svg");
+                            title: @tr("Bộ xử lý");
+                            subtitle: @tr("Whisper chạy được trên GPU mọi hãng qua Vulkan, không cần CUDA. Zipformer và dịch chạy CPU.");
+                            SettingRow {
+                                title: @tr("Chạy nhận dạng bằng");
                                 description: root.compute-device == "gpu" && !root.gpu-available
-                                    ? "Máy chưa có GPU Vulkan dùng được nên đang chạy CPU."
-                                    : "Áp dụng cho model Whisper.";
+                                    ? @tr("Máy chưa có GPU Vulkan dùng được nên đang chạy CPU.")
+                                    : @tr("Áp dụng cho model Whisper.");
                                 VerticalLayout {
                                     alignment: center;
                                     Rectangle {
@@ -2051,15 +2097,15 @@ export component AppWindow inherits Window {
                                             padding: 3px;
                                             spacing: 2px;
                                             Pill {
-                                                label: "CPU";
-                                                tooltip: "Chạy nhận dạng bằng CPU";
+                                                label: @tr("CPU");
+                                                tooltip: @tr("Chạy nhận dạng bằng CPU");
                                                 icon: @image-url("icons/cpu.svg");
                                                 active: root.compute-device == "cpu";
                                                 clicked => { root.set-compute-device("cpu"); }
                                             }
                                             Pill {
-                                                label: "GPU (Vulkan)";
-                                                tooltip: "Chạy Whisper bằng card đồ hoạ qua Vulkan";
+                                                label: @tr("GPU (Vulkan)");
+                                                tooltip: @tr("Chạy Whisper bằng card đồ hoạ qua Vulkan");
                                                 icon: @image-url("icons/monitor.svg");
                                                 active: root.compute-device == "gpu";
                                                 clicked => { root.set-compute-device("gpu"); }
@@ -2077,7 +2123,7 @@ export component AppWindow inherits Window {
                                     padding: 12px;
                                     spacing: 10px;
                                     if root.gpus.length == 0: Text {
-                                        text: "Không tìm thấy card đồ hoạ.";
+                                        text: @tr("Không tìm thấy card đồ hoạ.");
                                         color: Theme.dim;
                                         font-size: 12px;
                                     }
@@ -2115,8 +2161,8 @@ export component AppWindow inherits Window {
                             }
                             Divider { }
                             SettingRow {
-                                title: "Số luồng CPU";
-                                description: "Nhiều luồng nhận dạng nhanh hơn nhưng tốn CPU hơn.";
+                                title: @tr("Số luồng CPU");
+                                description: @tr("Nhiều luồng nhận dạng nhanh hơn nhưng tốn CPU hơn.");
                                 HorizontalLayout {
                                     spacing: 12px;
                                     VolumeSlider {
@@ -2124,7 +2170,7 @@ export component AppWindow inherits Window {
                                         width: 220px;
                                         value: root.cpu-threads;
                                         maximum: root.max-threads;
-                                        label: "Số luồng CPU";
+                                        label: @tr("Số luồng CPU");
                                         changed(v) => { root.set-cpu-threads(max(1, v)); }
                                     }
                                     Rectangle {
@@ -2136,7 +2182,7 @@ export component AppWindow inherits Window {
                                         border-width: 1px;
                                         border-color: Theme.border;
                                         Text {
-                                            text: root.cpu-threads + " / " + root.max-threads;
+                                            text: @tr("{} / {}", root.cpu-threads, root.max-threads);
                                             color: Theme.text;
                                             font-size: 12px;
                                             font-weight: 600;
@@ -2148,41 +2194,41 @@ export component AppWindow inherits Window {
 
                         if root.settings-tab == 0: SettingsCard {
                             icon: @image-url("icons/folder.svg");
-                            title: "Lưu trữ";
-                            subtitle: "Nơi lưu phụ đề (.txt / .srt) và các model đã tải.";
+                            title: @tr("Lưu trữ");
+                            subtitle: @tr("Nơi lưu phụ đề (.txt / .srt) và các model đã tải.");
                             tint: Theme.speaker;
                             PathRow {
-                                title: "Phụ đề đã lưu";
+                                title: @tr("Phụ đề đã lưu");
                                 path: root.save-dir;
-                                note: root.save-dir-custom ? "Tuỳ chọn" : "Mặc định";
+                                note: root.save-dir-custom ? @tr("Tuỳ chọn") : @tr("Mặc định");
                                 TextButton {
                                     icon: @image-url("icons/folder.svg");
-                                    label: "Mở";
-                                    tooltip: "Mở thư mục phụ đề đã lưu";
+                                    label: @tr("Mở");
+                                    tooltip: @tr("Mở thư mục phụ đề đã lưu");
                                     clicked => { root.open-save-dir(); }
                                 }
                                 TextButton {
                                     icon: @image-url("icons/sliders.svg");
-                                    label: "Đổi thư mục…";
-                                    tooltip: "Chọn thư mục khác để lưu phụ đề";
+                                    label: @tr("Đổi thư mục…");
+                                    tooltip: @tr("Chọn thư mục khác để lưu phụ đề");
                                     clicked => { root.pick-save-dir(); }
                                 }
                                 if root.save-dir-custom: IconButton {
                                     icon: @image-url("icons/close.svg");
-                                    label: "Về thư mục mặc định";
+                                    label: @tr("Về thư mục mặc định");
                                     idle-fg: Theme.muted;
                                     clicked => { root.reset-save-dir(); }
                                 }
                             }
                             Divider { }
                             PathRow {
-                                title: "Model AI";
+                                title: @tr("Model AI");
                                 path: root.models-dir;
                                 note: root.models-size;
                                 TextButton {
                                     icon: @image-url("icons/folder.svg");
-                                    label: "Mở";
-                                    tooltip: "Mở thư mục chứa model AI";
+                                    label: @tr("Mở");
+                                    tooltip: @tr("Mở thư mục chứa model AI");
                                     clicked => { root.open-models-dir(); }
                                 }
                             }
@@ -2190,16 +2236,16 @@ export component AppWindow inherits Window {
 
                         if root.settings-tab == 0: SettingsCard {
                             icon: @image-url("icons/headphones.svg");
-                            title: "Âm thanh";
+                            title: @tr("Âm thanh");
                             tint: Theme.brand-purple;
                             SettingRow {
-                                title: "Tự về loa máy khi Bluetooth ngắt";
-                                description: "Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về.";
+                                title: @tr("Tự về loa máy khi Bluetooth ngắt");
+                                description: @tr("Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về.");
                                 VerticalLayout {
                                     alignment: center;
                                     Toggle {
                                         on: root.fallback;
-                                        label: "Tự về loa máy khi Bluetooth ngắt";
+                                        label: @tr("Tự về loa máy khi Bluetooth ngắt");
                                         toggled => { root.toggle-fallback(); }
                                     }
                                 }
@@ -2209,8 +2255,8 @@ export component AppWindow inherits Window {
                         // ----- Nhận dạng giọng nói -----
                         if root.settings-tab == 1: SettingsCard {
                             icon: @image-url("icons/captions.svg");
-                            title: "Nhận dạng giọng nói";
-                            action-label: "Thêm";
+                            title: @tr("Nhận dạng giọng nói");
+                            action-label: @tr("Thêm");
                             action => { root.open-add-dialog(root.add-kind == "translate" ? "zipformer" : root.add-kind); }
                             Rectangle {
                                 border-radius: 12px;
@@ -2234,8 +2280,8 @@ export component AppWindow inherits Window {
                         // ----- Kiểu phụ đề -----
                         if root.settings-tab == 3: SettingsCard {
                             icon: @image-url("icons/captions.svg");
-                            title: "Phụ đề nổi";
-                            subtitle: "Cỡ chữ, phông và màu của khung phụ đề nổi trên màn hình. Thay đổi áp dụng ngay.";
+                            title: @tr("Phụ đề nổi");
+                            subtitle: @tr("Cỡ chữ, phông và màu của khung phụ đề nổi trên màn hình. Thay đổi áp dụng ngay.");
                             tint: Theme.brand-cyan;
 
                             // Xem trước
@@ -2263,7 +2309,7 @@ export component AppWindow inherits Window {
                                 Text {
                                     x: 14px;
                                     y: 10px;
-                                    text: "Xem trước";
+                                    text: @tr("Xem trước");
                                     color: #FFFFFFAA;
                                     font-size: 11px;
                                     font-weight: 600;
@@ -2282,7 +2328,7 @@ export component AppWindow inherits Window {
                                         padding-bottom: 12px;
                                         spacing: 4px;
                                         Text {
-                                            text: "Xin chào, đây là phụ đề mẫu để bạn xem trước kiểu chữ.";
+                                            text: @tr("Xin chào, đây là phụ đề mẫu để bạn xem trước kiểu chữ.");
                                             color: root.cap-text;
                                             font-family: root.cap-font;
                                             font-size: root.cap-font-size * 1px;
@@ -2290,7 +2336,7 @@ export component AppWindow inherits Window {
                                             wrap: word-wrap;
                                         }
                                         Text {
-                                            text: "Hello, this is a sample caption to preview the style.";
+                                            text: @tr("Hello, this is a sample caption to preview the style.");
                                             color: root.cap-tr;
                                             font-family: root.cap-font;
                                             font-size: root.cap-font-size * 1px;
@@ -2302,7 +2348,7 @@ export component AppWindow inherits Window {
                             }
 
                             SettingRow {
-                                title: "Cỡ chữ";
+                                title: @tr("Cỡ chữ");
                                 HorizontalLayout {
                                     spacing: 12px;
                                     VolumeSlider {
@@ -2310,7 +2356,7 @@ export component AppWindow inherits Window {
                                         width: 220px;
                                         value: root.cap-font-size;
                                         maximum: 56;
-                                        label: "Cỡ chữ phụ đề";
+                                        label: @tr("Cỡ chữ phụ đề");
                                         changed(v) => { root.set-cap-font-size(max(9, v)); }
                                     }
                                     Rectangle {
@@ -2322,7 +2368,7 @@ export component AppWindow inherits Window {
                                         border-width: 1px;
                                         border-color: Theme.border;
                                         Text {
-                                            text: root.cap-font-size + " px";
+                                            text: @tr("{} px", root.cap-font-size);
                                             color: Theme.text;
                                             font-size: 12px;
                                             font-weight: 600;
@@ -2331,8 +2377,8 @@ export component AppWindow inherits Window {
                                 }
                             }
                             SettingRow {
-                                title: "Số dòng hiển thị";
-                                description: "Mỗi phần (gốc / bản dịch) hiện tối đa ngần này dòng cuối.";
+                                title: @tr("Số dòng hiển thị");
+                                description: @tr("Mỗi phần (gốc / bản dịch) hiện tối đa ngần này dòng cuối.");
                                 VerticalLayout {
                                     alignment: center;
                                     Rectangle {
@@ -2347,7 +2393,7 @@ export component AppWindow inherits Window {
                                                 width: 44px;
                                                 has-icon: false;
                                                 label: n;
-                                                tooltip: n + " dòng";
+                                                tooltip: @tr("{} dòng", n);
                                                 active: root.cap-lines == n;
                                                 clicked => { root.set-cap-lines(n); }
                                             }
@@ -2357,7 +2403,7 @@ export component AppWindow inherits Window {
                             }
                             Divider { }
                             SettingRow {
-                                title: "Phông chữ";
+                                title: @tr("Phông chữ");
                                 VerticalLayout {
                                     alignment: center;
                                     font-btn := Rectangle {
@@ -2401,7 +2447,7 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         TipTrigger {
-                                            text: "Chọn phông chữ trong hệ thống";
+                                            text: @tr("Chọn phông chữ trong hệ thống");
                                             hover: fbta.has-hover;
                                             pressed: fbta.pressed;
                                             at: font-btn.absolute-position;
@@ -2417,7 +2463,7 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         accessible-role: combobox;
-                                        accessible-label: "Phông chữ phụ đề";
+                                        accessible-label: @tr("Phông chữ phụ đề");
                                         accessible-value: root.cap-font;
                                         accessible-action-default => { font-popup.show(); }
 
@@ -2438,12 +2484,12 @@ export component AppWindow inherits Window {
                                                     padding: 8px;
                                                     spacing: 6px;
                                                     Field {
-                                                        label: "Tìm font";
-                                                        placeholder: "Tìm font…";
+                                                        label: @tr("Tìm font");
+                                                        placeholder: @tr("Tìm font…");
                                                         text <=> root.cap-font-query;
                                                     }
                                                     Text {
-                                                        text: root.cap-fonts.length + " / " + root.cap-fonts-total + " font";
+                                                        text: @tr("{} / {} font", root.cap-fonts.length, root.cap-fonts-total);
                                                         color: Theme.dim;
                                                         font-size: 11px;
                                                     }
@@ -2495,7 +2541,7 @@ export component AppWindow inherits Window {
                             }
                             Divider { }
                             SettingRow {
-                                title: "Màu chữ";
+                                title: @tr("Màu chữ");
                                 HorizontalLayout {
                                     spacing: 6px;
                                     for sw in root.text-swatches: Swatch {
@@ -2508,7 +2554,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             SettingRow {
-                                title: "Màu chữ bản dịch";
+                                title: @tr("Màu chữ bản dịch");
                                 HorizontalLayout {
                                     spacing: 6px;
                                     for sw in root.text-swatches: Swatch {
@@ -2522,7 +2568,7 @@ export component AppWindow inherits Window {
                             }
                             Divider { }
                             SettingRow {
-                                title: "Màu nền";
+                                title: @tr("Màu nền");
                                 HorizontalLayout {
                                     spacing: 6px;
                                     for sw in root.bg-swatches: Swatch {
@@ -2535,8 +2581,8 @@ export component AppWindow inherits Window {
                                 }
                             }
                             SettingRow {
-                                title: "Độ đậm nền";
-                                description: "0% là nền trong suốt hoàn toàn.";
+                                title: @tr("Độ đậm nền");
+                                description: @tr("0% là nền trong suốt hoàn toàn.");
                                 HorizontalLayout {
                                     spacing: 12px;
                                     VolumeSlider {
@@ -2544,7 +2590,7 @@ export component AppWindow inherits Window {
                                         width: 220px;
                                         value: root.cap-opacity;
                                         maximum: 100;
-                                        label: "Độ đậm nền phụ đề";
+                                        label: @tr("Độ đậm nền phụ đề");
                                         changed(v) => { root.set-cap-opacity(v); }
                                     }
                                     Rectangle {
@@ -2556,7 +2602,7 @@ export component AppWindow inherits Window {
                                         border-width: 1px;
                                         border-color: Theme.border;
                                         Text {
-                                            text: root.cap-opacity + "%";
+                                            text: @tr("{}%", root.cap-opacity);
                                             color: Theme.text;
                                             font-size: 12px;
                                             font-weight: 600;
@@ -2569,8 +2615,8 @@ export component AppWindow inherits Window {
                                 alignment: end;
                                 TextButton {
                                     icon: @image-url("icons/eraser.svg");
-                                    label: "Về mặc định";
-                                    tooltip: "Trả kiểu phụ đề về mặc định";
+                                    label: @tr("Về mặc định");
+                                    tooltip: @tr("Trả kiểu phụ đề về mặc định");
                                     clicked => { root.reset-cap-style(); }
                                 }
                             }
@@ -2579,8 +2625,8 @@ export component AppWindow inherits Window {
                         // ----- Dịch -----
                         if root.settings-tab == 2: SettingsCard {
                             icon: @image-url("icons/languages.svg");
-                            title: "Dịch phụ đề";
-                            action-label: "Thêm";
+                            title: @tr("Dịch phụ đề");
+                            action-label: @tr("Thêm");
                             action => { root.open-add-dialog("translate"); }
                             tint: Theme.brand-purple;
                             Rectangle {
@@ -2614,7 +2660,7 @@ export component AppWindow inherits Window {
                 if root.rules.length == 0: Card {
                     height: 140px;
                     Text {
-                        text: "Chưa có quy tắc nào.\nBấm biểu tượng ghim ở một ứng dụng để nó luôn phát ra thiết bị đã chọn.";
+                        text: @tr("Chưa có quy tắc nào.\nBấm biểu tượng ghim ở một ứng dụng để nó luôn phát ra thiết bị đã chọn.");
                         color: Theme.dim;
                         font-size: 14px;
                         horizontal-alignment: center;
@@ -2645,7 +2691,7 @@ export component AppWindow inherits Window {
                             min-width: 160px;
                         }
                         Text {
-                            text: "→  " + r.targets;
+                            text: @tr("→  {}", r.targets);
                             color: r.online ? Theme.muted : Theme.dim;
                             font-size: 13px;
                             vertical-alignment: center;
@@ -2655,7 +2701,7 @@ export component AppWindow inherits Window {
                         IconButton {
                             y: (parent.height - self.height) / 2;
                             icon: @image-url("icons/trash.svg");
-                            label: "Xoá quy tắc " + r.app;
+                            label: @tr("Xoá quy tắc {}", r.app);
                             idle-fg: Theme.muted;
                             clicked => { root.remove-rule(r.app); }
                         }
@@ -2710,13 +2756,13 @@ export component AppWindow inherits Window {
                         alignment: center;
                         spacing: 2px;
                         Text {
-                            text: root.add-kind == "translate" ? "Thêm model dịch" : "Thêm model nhận dạng";
+                            text: root.add-kind == "translate" ? @tr("Thêm model dịch") : @tr("Thêm model nhận dạng");
                             color: Theme.text;
                             font-size: 16px;
                             font-weight: 700;
                         }
                         Text {
-                            text: "URL, Hugging Face, hoặc thư mục / file có sẵn trên máy.";
+                            text: @tr("URL, Hugging Face, hoặc thư mục / file có sẵn trên máy.");
                             color: Theme.dim;
                             font-size: 12px;
                         }
@@ -2724,8 +2770,8 @@ export component AppWindow inherits Window {
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("icons/close.svg");
-                        label: "Đóng";
-                        tooltip: "Đóng";
+                        label: @tr("Đóng");
+                        tooltip: @tr("Đóng");
                         idle-fg: Theme.muted;
                         clicked => { root.add-open = false; }
                     }
@@ -2743,15 +2789,15 @@ export component AppWindow inherits Window {
                             padding: 3px;
                             spacing: 2px;
                             Pill {
-                                label: "Nhận dạng · Zipformer";
-                                tooltip: "Model streaming của sherpa-onnx, ra chữ liên tục";
+                                label: @tr("Nhận dạng · Zipformer");
+                                tooltip: @tr("Model streaming của sherpa-onnx, ra chữ liên tục");
                                 icon: @image-url("icons/captions.svg");
                                 active: root.add-kind == "zipformer";
                                 clicked => { root.add-kind = "zipformer"; }
                             }
                             Pill {
-                                label: "Nhận dạng · Whisper";
-                                tooltip: "Model ggml của whisper.cpp, chính xác hơn";
+                                label: @tr("Nhận dạng · Whisper");
+                                tooltip: @tr("Model ggml của whisper.cpp, chính xác hơn");
                                 icon: @image-url("icons/captions.svg");
                                 active: root.add-kind == "whisper";
                                 clicked => { root.add-kind = "whisper"; }
@@ -2763,14 +2809,14 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     spacing: 6px;
                     Text {
-                        text: "Tên hiển thị";
+                        text: @tr("Tên hiển thị");
                         color: Theme.muted;
                         font-size: 12px;
                         font-weight: 600;
                     }
                     Field {
-                        label: "Tên model";
-                        placeholder: "VD: Tiếng Hàn streaming";
+                        label: @tr("Tên model");
+                        placeholder: @tr("VD: Tiếng Hàn streaming");
                         text <=> root.add-name;
                     }
                 }
@@ -2778,7 +2824,7 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     spacing: 6px;
                     Text {
-                        text: "Nguồn";
+                        text: @tr("Nguồn");
                         color: Theme.muted;
                         font-size: 12px;
                         font-weight: 600;
@@ -2787,28 +2833,28 @@ export component AppWindow inherits Window {
                         spacing: 8px;
                         Field {
                             horizontal-stretch: 1;
-                            label: "Nguồn model";
+                            label: @tr("Nguồn model");
                             placeholder: root.add-kind == "translate"
-                                ? "Repo Hugging Face (VD: gaudi/opus-mt-en-ja-ctranslate2), URL .tar.gz hoặc thư mục"
+                                ? @tr("Repo Hugging Face (VD: gaudi/opus-mt-en-ja-ctranslate2), URL .tar.gz hoặc thư mục")
                                 : root.add-kind == "whisper"
-                                ? "URL file ggml .bin, repo HF (user/repo:file.bin) hoặc file trên máy"
-                                : "URL gói .tar.bz2 của sherpa-onnx hoặc thư mục trên máy";
+                                ? @tr("URL file ggml .bin, repo HF (user/repo:file.bin) hoặc file trên máy")
+                                : @tr("URL gói .tar.bz2 của sherpa-onnx hoặc thư mục trên máy");
                             text <=> root.add-source;
                         }
                         TextButton {
                             y: (parent.height - self.height) / 2;
                             icon: @image-url("icons/folder.svg");
-                            label: root.add-kind == "whisper" ? "Chọn file…" : "Chọn thư mục…";
-                            tooltip: root.add-kind == "whisper" ? "Chọn file model .bin trên máy" : "Chọn thư mục model trên máy";
+                            label: root.add-kind == "whisper" ? @tr("Chọn file…") : @tr("Chọn thư mục…");
+                            tooltip: root.add-kind == "whisper" ? @tr("Chọn file model .bin trên máy") : @tr("Chọn thư mục model trên máy");
                             clicked => { root.pick-model-source(root.add-kind); }
                         }
                     }
                     Text {
                         text: root.add-kind == "translate"
-                            ? "Thư mục cần có model.bin của CTranslate2 và file từ điển / sentencepiece."
+                            ? @tr("Thư mục cần có model.bin của CTranslate2 và file từ điển / sentencepiece.")
                             : root.add-kind == "whisper"
-                            ? "File ggml *.bin của whisper.cpp, hoặc thư mục chứa nó."
-                            : "Thư mục cần có tokens.txt và encoder / decoder / joiner *.onnx.";
+                            ? @tr("File ggml *.bin của whisper.cpp, hoặc thư mục chứa nó.")
+                            : @tr("Thư mục cần có tokens.txt và encoder / decoder / joiner *.onnx.");
                         color: Theme.dim;
                         font-size: 12px;
                         wrap: word-wrap;
@@ -2818,16 +2864,16 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     spacing: 6px;
                     Text {
-                        text: "Ngôn ngữ";
+                        text: @tr("Ngôn ngữ");
                         color: Theme.muted;
                         font-size: 12px;
                         font-weight: 600;
                     }
                     Field {
-                        label: "Ngôn ngữ";
+                        label: @tr("Ngôn ngữ");
                         placeholder: root.add-kind == "translate"
-                            ? "Cặp ngôn ngữ, VD: en-ja (để trống nếu là model đa ngôn ngữ kiểu M2M100)"
-                            : "Mã ngôn ngữ, VD: ko — hoặc vi,en — hoặc auto";
+                            ? @tr("Cặp ngôn ngữ, VD: en-ja (để trống nếu là model đa ngôn ngữ kiểu M2M100)")
+                            : @tr("Mã ngôn ngữ, VD: ko — hoặc vi,en — hoặc auto");
                         text <=> root.add-langs;
                     }
                 }
@@ -2838,8 +2884,8 @@ export component AppWindow inherits Window {
                     spacing: 14px;
                     PrimaryButton {
                         icon: @image-url("icons/plus.svg");
-                        label: "Thêm model";
-                        tooltip: "Thêm model vào danh sách";
+                        label: @tr("Thêm model");
+                        tooltip: @tr("Thêm model vào danh sách");
                         clicked => {
                             root.add-model(root.add-kind, root.add-name, root.add-source, root.add-langs);
                         }
@@ -2922,7 +2968,7 @@ export component TrayPopup inherits Window {
                             font-weight: 700;
                         }
                         Text {
-                            text: root.apps.length == 0 ? "Không có ứng dụng nào đang phát" : root.apps.length + " luồng đang phát";
+                            text: root.apps.length == 0 ? @tr("Không có ứng dụng nào đang phát") : @tr("{} luồng đang phát", root.apps.length);
                             color: Theme.dim;
                             font-size: 12px;
                         }
@@ -2930,14 +2976,14 @@ export component TrayPopup inherits Window {
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("icons/sliders.svg");
-                        label: "Mở cửa sổ chính";
+                        label: @tr("Mở cửa sổ chính");
                         idle-fg: Theme.muted;
                         clicked => { root.open-main(); }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("icons/power.svg");
-                        label: "Thoát Switch Sound";
+                        label: @tr("Thoát Switch Sound");
                         idle-fg: Theme.muted;
                         clicked => { root.quit-app(); }
                     }
@@ -2946,7 +2992,7 @@ export component TrayPopup inherits Window {
                 // Thiết bị mặc định
                 VerticalLayout {
                     spacing: 8px;
-                    SectionTitle { text: "THIẾT BỊ MẶC ĐỊNH"; font-size: 11px; }
+                    SectionTitle { text: @tr("THIẾT BỊ MẶC ĐỊNH"); font-size: 11px; }
                     Rectangle {
                         border-radius: 12px;
                         background: Theme.well;
@@ -2986,7 +3032,7 @@ export component TrayPopup inherits Window {
                                     clicked => { root.set-default(d.name); }
                                 }
                                 TipTrigger {
-                                    text: "Đặt " + d.label + " làm thiết bị mặc định";
+                                    text: @tr("Đặt {} làm thiết bị mặc định", d.label);
                                     hover: dta.has-hover;
                                     pressed: dta.pressed;
                                     at: parent.absolute-position;
@@ -2994,7 +3040,7 @@ export component TrayPopup inherits Window {
                                     h: parent.height;
                                 }
                                 accessible-role: button;
-                                accessible-label: "Đặt " + d.label + " làm mặc định";
+                                accessible-label: @tr("Đặt {} làm mặc định", d.label);
                                 accessible-checkable: true;
                                 accessible-checked: d.is-default;
                                 accessible-action-default => { root.set-default(d.name); }
@@ -3006,9 +3052,9 @@ export component TrayPopup inherits Window {
                 // Ứng dụng
                 VerticalLayout {
                     spacing: 8px;
-                    SectionTitle { text: "ỨNG DỤNG"; font-size: 11px; }
+                    SectionTitle { text: @tr("ỨNG DỤNG"); font-size: 11px; }
                     if root.apps.length == 0: Text {
-                        text: "Mở nhạc hoặc video, ứng dụng sẽ hiện ở đây.";
+                        text: @tr("Mở nhạc hoặc video, ứng dụng sẽ hiện ở đây.");
                         color: Theme.dim;
                         font-size: 12px;
                     }
@@ -3085,7 +3131,7 @@ export component TrayPopup inherits Window {
                                                     clicked => { root.select-device(a.stream, c.name); }
                                                 }
                                                 TipTrigger {
-                                                    text: "Chuyển " + a.name + " sang " + c.label;
+                                                    text: @tr("Chuyển {} sang {}", a.name, c.label);
                                                     hover: cta.has-hover;
                                                     pressed: cta.pressed;
                                                     at: parent.absolute-position;
@@ -3116,7 +3162,7 @@ export component TrayPopup inherits Window {
                                             clicked => { root.open-caption(a.stream); }
                                         }
                                         TipTrigger {
-                                            text: "Phụ đề trực tiếp cho " + a.name;
+                                            text: @tr("Phụ đề trực tiếp cho {}", a.name);
                                             hover: ccta.has-hover;
                                             pressed: ccta.pressed;
                                             at: parent.absolute-position;
@@ -3124,7 +3170,7 @@ export component TrayPopup inherits Window {
                                             h: parent.height;
                                         }
                                         accessible-role: button;
-                                        accessible-label: "Phụ đề cho " + a.name;
+                                        accessible-label: @tr("Phụ đề cho {}", a.name);
                                         accessible-action-default => { root.open-caption(a.stream); }
                                     }
                                 }
@@ -3142,7 +3188,7 @@ export component TrayPopup inherits Window {
                         alignment: center;
                         spacing: 8px;
                         Text {
-                            text: "Mở cửa sổ chính";
+                            text: @tr("Mở cửa sổ chính");
                             color: Theme.text;
                             font-size: 13px;
                             font-weight: 600;
@@ -3160,7 +3206,7 @@ export component TrayPopup inherits Window {
                         clicked => { root.open-main(); }
                     }
                     TipTrigger {
-                        text: "Mở cửa sổ chính của Switch Sound";
+                        text: @tr("Mở cửa sổ chính của Switch Sound");
                         hover: fta.has-hover;
                         pressed: fta.pressed;
                         at: parent.absolute-position;
@@ -3168,7 +3214,7 @@ export component TrayPopup inherits Window {
                         h: parent.height;
                     }
                     accessible-role: button;
-                    accessible-label: "Mở cửa sổ chính";
+                    accessible-label: @tr("Mở cửa sổ chính");
                     accessible-action-default => { root.open-main(); }
                 }
             }
@@ -3199,7 +3245,7 @@ export struct CaptionLine {
 }
 
 export component CaptionWindow inherits Window {
-    title: "Phụ đề — " + root.source-name;
+    title: @tr("Phụ đề — {}", root.source-name);
     icon: @image-url("icons/logo-256.png");
     preferred-width: 600px;
     preferred-height: 480px;
@@ -3212,7 +3258,7 @@ export component CaptionWindow inherits Window {
     in property <string> source-name;
     in property <string> initial;
     in property <color> tint: #2A3A5C;
-    in property <string> status-text: "Đang chuẩn bị...";
+    in property <string> status-text: @tr("Đang chuẩn bị...");
     in property <string> status-kind: "loading";   // listen | download | loading | gone | error
     in property <int> progress: -1;                 // 0..100 khi đang tải model
     in property <[string]> model-options;           // tên các model nhận dạng
@@ -3297,7 +3343,7 @@ export component CaptionWindow inherits Window {
             IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/pip.svg");
-                label: root.overlay-on ? "Tắt phụ đề nổi trên màn hình" : "Hiện phụ đề nổi trên màn hình";
+                label: root.overlay-on ? @tr("Tắt phụ đề nổi trên màn hình") : @tr("Hiện phụ đề nổi trên màn hình");
                 active: root.overlay-on;
                 active-bg: Theme.accent;
                 active-fg: Theme.ink;
@@ -3306,7 +3352,7 @@ export component CaptionWindow inherits Window {
             IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/pin.svg");
-                label: root.pinned ? "Bỏ luôn nằm trên" : "Luôn nằm trên các cửa sổ khác";
+                label: root.pinned ? @tr("Bỏ luôn nằm trên") : @tr("Luôn nằm trên các cửa sổ khác");
                 active: root.pinned;
                 clicked => { root.pinned = !root.pinned; }
             }
@@ -3367,7 +3413,7 @@ export component CaptionWindow inherits Window {
                     clicked => { md-popup.show(); }
                 }
                 TipTrigger {
-                    text: "Chọn model nhận dạng giọng nói";
+                    text: @tr("Chọn model nhận dạng giọng nói");
                     hover: mdta.has-hover;
                     pressed: mdta.pressed;
                     at: parent.absolute-position;
@@ -3375,7 +3421,7 @@ export component CaptionWindow inherits Window {
                     h: parent.height;
                 }
                 accessible-role: combobox;
-                accessible-label: "Model nhận dạng";
+                accessible-label: @tr("Model nhận dạng");
                 accessible-value: root.model-options[root.model-index];
                 accessible-action-default => { md-popup.show(); }
             }
@@ -3396,7 +3442,7 @@ export component CaptionWindow inherits Window {
                         size: 15px;
                     }
                     Text {
-                        text: root.translate-index > 0 ? "Dịch: " + root.translate-options[root.translate-index] : "Không dịch";
+                        text: root.translate-index > 0 ? @tr("Dịch: {}", root.translate-options[root.translate-index]) : @tr("Không dịch");
                         color: Theme.text;
                         font-size: 13px;
                         font-weight: 600;
@@ -3414,7 +3460,7 @@ export component CaptionWindow inherits Window {
                     clicked => { tr-popup.show(); }
                 }
                 TipTrigger {
-                    text: "Chọn ngôn ngữ dịch phụ đề";
+                    text: @tr("Chọn ngôn ngữ dịch phụ đề");
                     hover: trta.has-hover;
                     pressed: trta.pressed;
                     at: parent.absolute-position;
@@ -3422,7 +3468,7 @@ export component CaptionWindow inherits Window {
                     h: parent.height;
                 }
                 accessible-role: combobox;
-                accessible-label: "Ngôn ngữ dịch";
+                accessible-label: @tr("Ngôn ngữ dịch");
                 accessible-value: root.translate-options[root.translate-index];
                 accessible-action-default => { tr-popup.show(); }
             }
@@ -3438,7 +3484,7 @@ export component CaptionWindow inherits Window {
             clip: true;
 
             if root.lines.length == 0 && root.partial == "": Text {
-                text: root.status-kind == "listen" ? "Đang chờ giọng nói..." : root.status-text;
+                text: root.status-kind == "listen" ? @tr("Đang chờ giọng nói...") : root.status-text;
                 color: Theme.dim;
                 font-size: 14px;
                 horizontal-alignment: center;
@@ -3476,7 +3522,7 @@ export component CaptionWindow inherits Window {
                         if l.pending || l.translation != "": HorizontalLayout {
                             padding-left: 66px;
                             Text {
-                                text: l.pending ? "Đang dịch..." : "→ " + l.translation;
+                                text: l.pending ? @tr("Đang dịch...") : @tr("→ {}", l.translation);
                                 color: l.failed ? Theme.danger : (l.pending ? Theme.dim : Theme.brand-cyan);
                                 font-size: (root.font-size - 1) * 1px;
                                 font-italic: l.pending;
@@ -3510,18 +3556,18 @@ export component CaptionWindow inherits Window {
             spacing: 8px;
             TextButton {
                 icon: @image-url("icons/copy.svg");
-                label: "Sao chép";
+                label: @tr("Sao chép");
                 clicked => { root.copy-all(); }
             }
             TextButton {
                 icon: @image-url("icons/save.svg");
-                label: "Lưu .txt + .srt";
+                label: @tr("Lưu .txt + .srt");
                 clicked => { root.save(); }
             }
             IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/eraser.svg");
-                label: "Xoá phụ đề";
+                label: @tr("Xoá phụ đề");
                 idle-fg: Theme.muted;
                 clicked => { root.clear(); }
             }
@@ -3537,7 +3583,7 @@ export component CaptionWindow inherits Window {
             if root.notice != "": IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/folder.svg");
-                label: "Mở thư mục đã lưu";
+                label: @tr("Mở thư mục đã lưu");
                 idle-fg: Theme.muted;
                 clicked => { root.open-folder(); }
             }
@@ -3719,13 +3765,13 @@ export component CaptionOverlay inherits Window {
                 y: (parent.height - self.preferred-height) / 2;
                 spacing: 4px;
                 b1 := OverlayButton {
-                    text: root.mode == "both" ? "Gốc+Dịch" : root.mode == "original" ? "Gốc" : "Dịch";
-                    label: "Đổi chế độ hiển thị";
+                    text: root.mode == "both" ? @tr("Gốc+Dịch") : root.mode == "original" ? @tr("Gốc") : @tr("Dịch");
+                    label: @tr("Đổi chế độ hiển thị");
                     clicked => { root.cycle-mode(); }
                 }
                 b2 := OverlayButton {
                     icon: @image-url("icons/minus.svg");
-                    label: "Chữ nhỏ hơn";
+                    label: @tr("Chữ nhỏ hơn");
                     clicked => {
                         root.font-size = max(9, root.font-size - 2);
                         root.font-size-changed(root.font-size);
@@ -3733,7 +3779,7 @@ export component CaptionOverlay inherits Window {
                 }
                 b3 := OverlayButton {
                     icon: @image-url("icons/plus.svg");
-                    label: "Chữ to hơn";
+                    label: @tr("Chữ to hơn");
                     clicked => {
                         root.font-size = min(56, root.font-size + 2);
                         root.font-size-changed(root.font-size);
@@ -3741,7 +3787,7 @@ export component CaptionOverlay inherits Window {
                 }
                 b4 := OverlayButton {
                     icon: @image-url("icons/close.svg");
-                    label: "Tắt phụ đề nổi";
+                    label: @tr("Tắt phụ đề nổi");
                     clicked => { root.close-overlay(); }
                 }
             }
@@ -3779,7 +3825,7 @@ export component CaptionOverlay inherits Window {
             spacing: 4px;
 
             if root.empty: Text {
-                text: root.source-name + " · đang chờ giọng nói...";
+                text: @tr("{} · đang chờ giọng nói...", root.source-name);
                 color: #FFFFFF99;
                 font-size: 13px;
             }

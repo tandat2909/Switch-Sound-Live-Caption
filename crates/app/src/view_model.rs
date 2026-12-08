@@ -87,7 +87,7 @@ pub fn apply_snapshot(ui: &AppWindow, snap: Snapshot) {
                 .iter()
                 .map(|t| match real.iter().find(|d| &d.name == t) {
                     Some(d) => d.short_label(),
-                    None => format!("{t} (chưa kết nối)"),
+                    None => switch_sound_core::t!("{} (chưa kết nối)", t),
                 })
                 .collect();
             RuleData {
@@ -107,7 +107,7 @@ pub fn apply_snapshot(ui: &AppWindow, snap: Snapshot) {
     ui.set_fallback(config.fallback_to_speaker);
     ui.set_connected(true);
     let n = real.len();
-    ui.set_status(format!("PipeWire · {n} thiết bị").into());
+    ui.set_status(switch_sound_core::t!("PipeWire · {} thiết bị", n).into());
 }
 
 /// Một hàng luồng (luồng thứ `nth` trên `total` luồng của cùng ứng dụng).
@@ -129,7 +129,7 @@ fn app_row(
         .filter(|m| !m.is_empty() && m != "Playback" && !m.starts_with('/'))
         .unwrap_or_else(|| st.binary.clone().unwrap_or_default());
     if total > 1 {
-        sub = format!("Luồng {nth}/{total} · {sub}");
+        sub = switch_sound_core::t!("Luồng {}/{} · {}", nth, total, sub);
     }
     // Tab trình duyệt đã ghép qua Media Session: hiện tên bài, ca sĩ, ảnh bìa.
     let track = crate::media::info(st.index);
@@ -148,7 +148,7 @@ fn app_row(
         art = m.art.as_deref().and_then(load_art);
     }
     if st.corked {
-        sub.push_str(" · tạm dừng");
+        sub.push_str(&switch_sound_core::t!(" · tạm dừng"));
     }
     AppData {
         has_art: art.is_some(),
@@ -277,7 +277,7 @@ fn build_groups(
             head.name = base.into();
             head.has_art = false;
             head.tab_saved = false;
-            head.sub = format!("{count} luồng · {bin}").into();
+            head.sub = switch_sound_core::t!("{} luồng · {}", count, bin).into();
             head.chips = chips(real, &shared);
             head.multi = shared.len() > 1;
             head.muted = group_streams.iter().all(|s| s.muted);
@@ -334,14 +334,14 @@ fn device_detail(d: &Device) -> String {
     if d.kind == DeviceKind::Speaker {
         if let Some(p) = d.ports.iter().find(|p| p.kind == PortKind::Headphones) {
             parts.push(match p.plugged {
-                Some(true) => "Jack tai nghe: đã cắm".into(),
-                Some(false) => "Jack tai nghe: chưa cắm".into(),
-                None => "Jack tai nghe".into(),
+                Some(true) => switch_sound_core::t!("Jack tai nghe: đã cắm"),
+                Some(false) => switch_sound_core::t!("Jack tai nghe: chưa cắm"),
+                None => switch_sound_core::t!("Jack tai nghe"),
             });
         }
     }
     if d.running {
-        parts.push("đang phát".into());
+        parts.push(switch_sound_core::t!("đang phát"));
     }
     parts.join(" · ")
 }

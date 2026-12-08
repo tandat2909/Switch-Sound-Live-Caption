@@ -1,0 +1,590 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: switch-sound\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Bỏ {} khỏi các thiết bị đang phát"
+msgstr "Remove {} from the output devices"
+
+msgid "Phát thêm ra {}"
+msgstr "Also play on {}"
+
+msgid "Đang phát ra {}"
+msgstr "Playing on {}"
+
+msgid "Chuyển sang {}"
+msgstr "Switch to {}"
+
+msgid "Thêm model của riêng bạn"
+msgstr "Add your own model"
+
+msgid "Tự thêm"
+msgstr "Custom"
+
+msgid "{}%"
+msgstr "{}%"
+
+msgid "Tải về"
+msgstr "Download"
+
+msgid "Tải model về máy"
+msgstr "Download the model to this computer"
+
+msgid "Mở thư mục model {}"
+msgstr "Open model folder {}"
+
+msgid "Mở thư mục"
+msgstr "Open folder"
+
+msgid "Xoá file model {}"
+msgstr "Delete model files {}"
+
+msgid "Xoá model"
+msgstr "Delete model"
+
+msgid "Gỡ {} khỏi danh sách"
+msgstr "Remove {} from the list"
+
+msgid "Gỡ khỏi danh sách"
+msgstr "Remove from list"
+
+msgid "Thu gọn {} luồng của {}"
+msgstr "Collapse {} streams of {}"
+
+msgid "Mở rộng {} luồng của {}"
+msgstr "Expand {} streams of {}"
+
+msgid "Nhớ theo tab"
+msgstr "Remembered for tab"
+
+msgid "Bỏ nhớ thiết bị cho tab này"
+msgstr "Forget the device for this tab"
+
+msgid "Bấm để bỏ nhớ thiết bị cho tab này"
+msgstr "Click to forget the device for this tab"
+
+msgid "{} · thiết bị khác nhau"
+msgstr "{} · different devices"
+
+msgid "Phát ra nhiều thiết bị"
+msgstr "Play on multiple devices"
+
+msgid "Âm lượng {}"
+msgstr "Volume {}"
+
+msgid "Phụ đề trực tiếp cho {}"
+msgstr "Live captions for {}"
+
+msgid "Bật tiếng {}"
+msgstr "Unmute {}"
+
+msgid "Tắt tiếng {}"
+msgstr "Mute {}"
+
+msgid "Bỏ ghim {}"
+msgstr "Unpin {}"
+
+msgid "Ghim thiết bị cho {}"
+msgstr "Pin devices for {}"
+
+msgid "Mặc định"
+msgstr "Default"
+
+msgid "{} · {} ứng dụng"
+msgstr "{} · {} apps"
+
+msgid "Tắt"
+msgstr "Off"
+
+msgid "Trắng"
+msgstr "White"
+
+msgid "Vàng"
+msgstr "Yellow"
+
+msgid "Xanh ngọc"
+msgstr "Cyan"
+
+msgid "Xanh lá"
+msgstr "Green"
+
+msgid "Hồng"
+msgstr "Pink"
+
+msgid "Tím nhạt"
+msgstr "Lavender"
+
+msgid "Cam"
+msgstr "Orange"
+
+msgid "Đen"
+msgstr "Black"
+
+msgid "Đen than"
+msgstr "Charcoal"
+
+msgid "Xám đậm"
+msgstr "Dark gray"
+
+msgid "Xanh đêm"
+msgstr "Navy"
+
+msgid "Tím đậm"
+msgstr "Deep purple"
+
+msgid "Xanh rêu"
+msgstr "Moss green"
+
+msgid "Đỏ rượu"
+msgstr "Wine red"
+
+msgid "Đang kết nối..."
+msgstr "Connecting..."
+
+msgid "Logo Switch Sound"
+msgstr "Switch Sound logo"
+
+msgid "Ứng dụng"
+msgstr "Apps"
+
+msgid "Thiết bị"
+msgstr "Devices"
+
+msgid "Quy tắc"
+msgstr "Rules"
+
+msgid "Cài đặt"
+msgstr "Settings"
+
+msgid "Tự về loa máy khi Bluetooth ngắt"
+msgstr "Fall back to speakers when Bluetooth disconnects"
+
+msgid "Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về."
+msgstr "When the headphones reconnect, pinned apps move back automatically."
+
+msgid "Ứng dụng đang phát"
+msgstr "Playing apps"
+
+msgid "Thiết bị phát"
+msgstr "Output devices"
+
+msgid "Quy tắc đã ghim"
+msgstr "Pinned rules"
+
+msgid "Chọn một hoặc nhiều thiết bị phát cho từng ứng dụng"
+msgstr "Choose one or more output devices for each app"
+
+msgid "Đặt thiết bị mặc định và âm lượng cho từng thiết bị"
+msgstr "Set the default device and the volume of each device"
+
+msgid "Ứng dụng được ghim sẽ luôn phát ra đúng các thiết bị này"
+msgstr "Pinned apps always play on these devices"
+
+msgid "Bộ xử lý, thư mục lưu trữ và model AI — mọi thứ chạy ngay trên máy"
+msgstr "Processor, storage folders and AI models — everything runs on this computer"
+
+msgid "ỨNG DỤNG"
+msgstr "APPS"
+
+msgid "Mỗi luồng chọn thiết bị riêng · ◎◎ phát ra nhiều thiết bị · ghim áp cho cả ứng dụng"
+msgstr "Each stream has its own device · ◎◎ plays on several devices · pins apply to the whole app"
+
+msgid "Chưa có ứng dụng nào đang phát âm thanh.\nMở nhạc hoặc video, ứng dụng sẽ hiện ở đây."
+msgstr "No app is playing audio yet.\nPlay some music or a video and it will show up here."
+
+msgid "Đặt mặc định"
+msgstr "Set as default"
+
+msgid "Phát mọi âm thanh mới ra {}"
+msgstr "Send all new audio to {}"
+
+msgid "Đặt {} làm mặc định"
+msgstr "Set {} as default"
+
+msgid "Chung"
+msgstr "General"
+
+msgid "Nhận dạng"
+msgstr "Recognition"
+
+msgid "Dịch phụ đề"
+msgstr "Caption translation"
+
+msgid "Kiểu phụ đề"
+msgstr "Caption style"
+
+msgid "Ngôn ngữ"
+msgstr "Language"
+
+msgid "Ngôn ngữ giao diện"
+msgstr "Interface language"
+
+msgid "Áp dụng ngay, không cần khởi động lại."
+msgstr "Applies immediately, no restart needed."
+
+msgid "Theo hệ thống"
+msgstr "System"
+
+msgid "Máy dùng tiếng Việt thì hiện tiếng Việt, còn lại hiện tiếng Anh"
+msgstr "Vietnamese if the system is in Vietnamese, otherwise English"
+
+msgid "Bộ xử lý"
+msgstr "Processor"
+
+msgid "Whisper chạy được trên GPU mọi hãng qua Vulkan, không cần CUDA. Zipformer và dịch chạy CPU."
+msgstr "Whisper can run on any GPU via Vulkan, no CUDA needed. Zipformer and translation run on the CPU."
+
+msgid "Chạy nhận dạng bằng"
+msgstr "Run recognition on"
+
+msgid "Máy chưa có GPU Vulkan dùng được nên đang chạy CPU."
+msgstr "No usable Vulkan GPU on this computer, using the CPU."
+
+msgid "Áp dụng cho model Whisper."
+msgstr "Applies to Whisper models."
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "Chạy nhận dạng bằng CPU"
+msgstr "Run recognition on the CPU"
+
+msgid "GPU (Vulkan)"
+msgstr "GPU (Vulkan)"
+
+msgid "Chạy Whisper bằng card đồ hoạ qua Vulkan"
+msgstr "Run Whisper on the graphics card via Vulkan"
+
+msgid "Không tìm thấy card đồ hoạ."
+msgstr "No graphics card found."
+
+msgid "Số luồng CPU"
+msgstr "CPU threads"
+
+msgid "Nhiều luồng nhận dạng nhanh hơn nhưng tốn CPU hơn."
+msgstr "More threads recognize faster but use more CPU."
+
+msgid "{} / {}"
+msgstr "{} / {}"
+
+msgid "Lưu trữ"
+msgstr "Storage"
+
+msgid "Nơi lưu phụ đề (.txt / .srt) và các model đã tải."
+msgstr "Where captions (.txt / .srt) and downloaded models are stored."
+
+msgid "Phụ đề đã lưu"
+msgstr "Saved captions"
+
+msgid "Tuỳ chọn"
+msgstr "Custom"
+
+msgid "Mở"
+msgstr "Open"
+
+msgid "Mở thư mục phụ đề đã lưu"
+msgstr "Open the saved captions folder"
+
+msgid "Đổi thư mục…"
+msgstr "Change folder…"
+
+msgid "Chọn thư mục khác để lưu phụ đề"
+msgstr "Choose another folder for saved captions"
+
+msgid "Về thư mục mặc định"
+msgstr "Back to the default folder"
+
+msgid "Model AI"
+msgstr "AI models"
+
+msgid "Mở thư mục chứa model AI"
+msgstr "Open the AI models folder"
+
+msgid "Âm thanh"
+msgstr "Audio"
+
+msgid "Nhận dạng giọng nói"
+msgstr "Speech recognition"
+
+msgid "Thêm"
+msgstr "Add"
+
+msgid "Phụ đề nổi"
+msgstr "Floating captions"
+
+msgid "Cỡ chữ, phông và màu của khung phụ đề nổi trên màn hình. Thay đổi áp dụng ngay."
+msgstr "Text size, font and colors of the on-screen caption box. Changes apply immediately."
+
+msgid "Xem trước"
+msgstr "Preview"
+
+msgid "Xin chào, đây là phụ đề mẫu để bạn xem trước kiểu chữ."
+msgstr "Hello, this is a sample caption to preview the style."
+
+msgid "Hello, this is a sample caption to preview the style."
+msgstr "Xin chào, đây là phụ đề mẫu để bạn xem trước kiểu chữ."
+
+msgid "Cỡ chữ"
+msgstr "Text size"
+
+msgid "Cỡ chữ phụ đề"
+msgstr "Caption text size"
+
+msgid "{} px"
+msgstr "{} px"
+
+msgid "Số dòng hiển thị"
+msgstr "Visible lines"
+
+msgid "Mỗi phần (gốc / bản dịch) hiện tối đa ngần này dòng cuối."
+msgstr "Each part (original / translation) shows at most this many latest lines."
+
+msgid "{} dòng"
+msgstr "{} lines"
+
+msgid "Phông chữ"
+msgstr "Font"
+
+msgid "Chọn phông chữ trong hệ thống"
+msgstr "Choose a system font"
+
+msgid "Phông chữ phụ đề"
+msgstr "Caption font"
+
+msgid "Tìm font"
+msgstr "Search fonts"
+
+msgid "Tìm font…"
+msgstr "Search fonts…"
+
+msgid "{} / {} font"
+msgstr "{} / {} fonts"
+
+msgid "Màu chữ"
+msgstr "Text color"
+
+msgid "Màu chữ bản dịch"
+msgstr "Translation color"
+
+msgid "Màu nền"
+msgstr "Background color"
+
+msgid "Độ đậm nền"
+msgstr "Background opacity"
+
+msgid "0% là nền trong suốt hoàn toàn."
+msgstr "0% means a fully transparent background."
+
+msgid "Độ đậm nền phụ đề"
+msgstr "Caption background opacity"
+
+msgid "Về mặc định"
+msgstr "Reset to default"
+
+msgid "Trả kiểu phụ đề về mặc định"
+msgstr "Reset the caption style to default"
+
+msgid "Chưa có quy tắc nào.\nBấm biểu tượng ghim ở một ứng dụng để nó luôn phát ra thiết bị đã chọn."
+msgstr "No rules yet.\nClick the pin icon on an app to always play it on the chosen devices."
+
+msgid "→  {}"
+msgstr "→  {}"
+
+msgid "Xoá quy tắc {}"
+msgstr "Delete rule {}"
+
+msgid "Thêm model dịch"
+msgstr "Add a translation model"
+
+msgid "Thêm model nhận dạng"
+msgstr "Add a recognition model"
+
+msgid "URL, Hugging Face, hoặc thư mục / file có sẵn trên máy."
+msgstr "A URL, Hugging Face, or a folder / file on this computer."
+
+msgid "Đóng"
+msgstr "Close"
+
+msgid "Nhận dạng · Zipformer"
+msgstr "Recognition · Zipformer"
+
+msgid "Model streaming của sherpa-onnx, ra chữ liên tục"
+msgstr "sherpa-onnx streaming model, continuous text"
+
+msgid "Nhận dạng · Whisper"
+msgstr "Recognition · Whisper"
+
+msgid "Model ggml của whisper.cpp, chính xác hơn"
+msgstr "whisper.cpp ggml model, more accurate"
+
+msgid "Tên hiển thị"
+msgstr "Display name"
+
+msgid "Tên model"
+msgstr "Model name"
+
+msgid "VD: Tiếng Hàn streaming"
+msgstr "e.g. Korean streaming"
+
+msgid "Nguồn"
+msgstr "Source"
+
+msgid "Nguồn model"
+msgstr "Model source"
+
+msgid "Repo Hugging Face (VD: gaudi/opus-mt-en-ja-ctranslate2), URL .tar.gz hoặc thư mục"
+msgstr "Hugging Face repo (e.g. gaudi/opus-mt-en-ja-ctranslate2), .tar.gz URL or folder"
+
+msgid "URL file ggml .bin, repo HF (user/repo:file.bin) hoặc file trên máy"
+msgstr "URL of a ggml .bin file, HF repo (user/repo:file.bin) or a local file"
+
+msgid "URL gói .tar.bz2 của sherpa-onnx hoặc thư mục trên máy"
+msgstr "URL of a sherpa-onnx .tar.bz2 package or a local folder"
+
+msgid "Chọn file…"
+msgstr "Choose file…"
+
+msgid "Chọn thư mục…"
+msgstr "Choose folder…"
+
+msgid "Chọn file model .bin trên máy"
+msgstr "Choose a .bin model file on this computer"
+
+msgid "Chọn thư mục model trên máy"
+msgstr "Choose a model folder on this computer"
+
+msgid "Thư mục cần có model.bin của CTranslate2 và file từ điển / sentencepiece."
+msgstr "The folder needs a CTranslate2 model.bin and vocabulary / sentencepiece files."
+
+msgid "File ggml *.bin của whisper.cpp, hoặc thư mục chứa nó."
+msgstr "A whisper.cpp ggml *.bin file, or the folder containing it."
+
+msgid "Thư mục cần có tokens.txt và encoder / decoder / joiner *.onnx."
+msgstr "The folder needs tokens.txt and encoder / decoder / joiner *.onnx."
+
+msgid "Cặp ngôn ngữ, VD: en-ja (để trống nếu là model đa ngôn ngữ kiểu M2M100)"
+msgstr "Language pair, e.g. en-ja (leave empty for a multilingual model like M2M100)"
+
+msgid "Mã ngôn ngữ, VD: ko — hoặc vi,en — hoặc auto"
+msgstr "Language code, e.g. ko — or vi,en — or auto"
+
+msgid "Thêm model"
+msgstr "Add model"
+
+msgid "Thêm model vào danh sách"
+msgstr "Add the model to the list"
+
+msgid "Không có ứng dụng nào đang phát"
+msgstr "No app is playing"
+
+msgid "{} luồng đang phát"
+msgstr "{} streams playing"
+
+msgid "Mở cửa sổ chính"
+msgstr "Open main window"
+
+msgid "Thoát Switch Sound"
+msgstr "Quit Switch Sound"
+
+msgid "THIẾT BỊ MẶC ĐỊNH"
+msgstr "DEFAULT DEVICE"
+
+msgid "Đặt {} làm thiết bị mặc định"
+msgstr "Set {} as the default device"
+
+msgid "Mở nhạc hoặc video, ứng dụng sẽ hiện ở đây."
+msgstr "Play some music or a video and the app will show up here."
+
+msgid "Chuyển {} sang {}"
+msgstr "Move {} to {}"
+
+msgid "Phụ đề cho {}"
+msgstr "Captions for {}"
+
+msgid "Mở cửa sổ chính của Switch Sound"
+msgstr "Open the Switch Sound main window"
+
+msgid "Phụ đề — {}"
+msgstr "Captions — {}"
+
+msgid "Đang chuẩn bị..."
+msgstr "Preparing..."
+
+msgid "Tắt phụ đề nổi trên màn hình"
+msgstr "Hide floating captions"
+
+msgid "Hiện phụ đề nổi trên màn hình"
+msgstr "Show floating captions"
+
+msgid "Bỏ luôn nằm trên"
+msgstr "Stop keeping on top"
+
+msgid "Luôn nằm trên các cửa sổ khác"
+msgstr "Keep on top of other windows"
+
+msgid "Chọn model nhận dạng giọng nói"
+msgstr "Choose the speech recognition model"
+
+msgid "Model nhận dạng"
+msgstr "Recognition model"
+
+msgid "Dịch: {}"
+msgstr "Translate: {}"
+
+msgid "Không dịch"
+msgstr "No translation"
+
+msgid "Chọn ngôn ngữ dịch phụ đề"
+msgstr "Choose the caption translation language"
+
+msgid "Ngôn ngữ dịch"
+msgstr "Translation language"
+
+msgid "Đang chờ giọng nói..."
+msgstr "Waiting for speech..."
+
+msgid "Đang dịch..."
+msgstr "Translating..."
+
+msgid "→ {}"
+msgstr "→ {}"
+
+msgid "Sao chép"
+msgstr "Copy"
+
+msgid "Lưu .txt + .srt"
+msgstr "Save .txt + .srt"
+
+msgid "Xoá phụ đề"
+msgstr "Clear captions"
+
+msgid "Mở thư mục đã lưu"
+msgstr "Open saved folder"
+
+msgid "Gốc+Dịch"
+msgstr "Both"
+
+msgid "Gốc"
+msgstr "Original"
+
+msgid "Dịch"
+msgstr "Translated"
+
+msgid "Đổi chế độ hiển thị"
+msgstr "Change display mode"
+
+msgid "Chữ nhỏ hơn"
+msgstr "Smaller text"
+
+msgid "Chữ to hơn"
+msgstr "Larger text"
+
+msgid "Tắt phụ đề nổi"
+msgstr "Close floating captions"
+
+msgid "{} · đang chờ giọng nói..."
+msgstr "{} · waiting for speech..."

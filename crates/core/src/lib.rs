@@ -9,6 +9,7 @@ pub mod backend;
 pub mod config;
 pub mod engine;
 pub mod error;
+pub mod i18n;
 pub mod model;
 pub mod routing;
 pub mod select;
