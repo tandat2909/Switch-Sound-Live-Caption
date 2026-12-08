@@ -1,7 +1,7 @@
 //! So sánh trạng thái trước/sau mỗi lần máy chủ âm thanh báo thay đổi
 //! và sinh ra các sự kiện có ý nghĩa với người dùng.
 
-use crate::backend::Backend;
+use crate::backend::{AudioBackend, Backend};
 use crate::error::Result;
 use crate::model::{Device, Stream};
 
