@@ -163,10 +163,29 @@ $release = Join-Path $targetDir 'release'
 
 if (-not $NoBuild) {
     Write-Step "cargo build --release (phiên bản $version)"
-    $cargoArgs = @('build', '--release', '--workspace')
+    # Mọi thứ trừ tiến trình dịch (runtime C mặc định của Rust: /MD).
+    $cargoArgs = @('build', '--release', '-p', 'switch-sound-app', '-p', 'switch-sound-cli', '-p', 'switch-sound-whisper')
     if ($Jobs -gt 0) { $cargoArgs += @('-j', "$Jobs") }
     & cargo @cargoArgs
     if ($LASTEXITCODE -ne 0) { throw "cargo build lỗi (mã $LASTEXITCODE)" }
+
+    # Tiến trình dịch (CTranslate2): ct2rs-sys luôn biên dịch với runtime C tĩnh (/MT) trên Windows, còn
+    # sentencepiece-sys chỉ dùng /MT khi có crt-static; lệch nhau thì link báo LNK2038 "RuntimeLibrary mismatch".
+    # Build riêng với crt-static, trong thư mục build riêng (cờ khác nhau không dùng chung được bộ đệm).
+    Write-Step 'cargo build --release -p switch-sound-translate (crt-static)'
+    $oldFlags = $env:RUSTFLAGS
+    $env:RUSTFLAGS = (("$oldFlags -C target-feature=+crt-static").Trim())
+    $env:CARGO_TARGET_DIR = "$targetDir-mt"
+    try {
+        $trArgs = @('build', '--release', '-p', 'switch-sound-translate')
+        if ($Jobs -gt 0) { $trArgs += @('-j', "$Jobs") }
+        & cargo @trArgs
+        if ($LASTEXITCODE -ne 0) { throw "cargo build switch-sound-translate lỗi (mã $LASTEXITCODE)" }
+        Copy-Item (Join-Path "$targetDir-mt" 'release\switch-sound-translate.exe') $release -Force
+    } finally {
+        $env:RUSTFLAGS = $oldFlags
+        $env:CARGO_TARGET_DIR = $targetDir
+    }
 }
 
 # ---------------------------------------------------------------------------
