@@ -44,7 +44,7 @@ use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRetain
 use objc2_foundation::{NSArray, NSNumber, NSString};
 
 use super::coreaudio_sys as sys;
-use super::coreaudio_util::{downmix_into, write_buffer, OWN_UID_PREFIX};
+use super::coreaudio_util::{downmix_into, write_buffer_ramp, Level, OWN_UID_PREFIX};
 use crate::error::{Error, Result};
 
 // ---------------------------------------------------------------------------
@@ -317,13 +317,16 @@ pub struct PlayThrough {
     tap_index: usize,
     /// Số luồng ra của từng thiết bị đích, theo thứ tự trong aggregate.
     out_groups: Vec<usize>,
-    /// Hệ số âm lượng (bit của f32).
+    /// Hệ số âm lượng đích (bit của f32), đổi từ luồng điều khiển.
     gain: AtomicU32,
+    /// Hệ số đã áp ở cuối chu kỳ trước (chỉ luồng âm thanh đọc / ghi): chuyển dần tới `gain`.
+    applied: AtomicU32,
 }
 
 impl IoHandler for PlayThrough {
     fn process(&self, input: &[AudioBuffer], output: &mut [AudioBuffer]) {
         let gain = f32::from_bits(self.gain.load(Ordering::Relaxed));
+        let from = f32::from_bits(self.applied.swap(gain.to_bits(), Ordering::Relaxed));
         let (src, in_ch) = match input.get(self.tap_index).or_else(|| input.last()) {
             Some(b) => (samples(b), b.mNumberChannels as usize),
             None => (&[][..], 0),
@@ -336,7 +339,7 @@ impl IoHandler for PlayThrough {
             let mut offset = 0;
             for b in group.iter_mut() {
                 let ch = b.mNumberChannels as usize;
-                write_buffer(src, in_ch, samples_mut(b), ch, offset, dev_channels, gain);
+                write_buffer_ramp(src, in_ch, samples_mut(b), ch, offset, dev_channels, from, gain);
                 offset += ch;
             }
             i = end;
@@ -362,7 +365,14 @@ pub struct Route {
 
 impl Route {
     /// `targets`: (AudioObjectID, UID) các thiết bị đích, thiết bị đầu làm đồng hồ chính.
-    pub fn new(process: AudioObjectID, label: &str, targets: &[(AudioObjectID, String)], device_index: u32) -> Result<Route> {
+    /// `gain`: hệ số âm lượng ban đầu của ứng dụng (1.0 = giữ nguyên).
+    pub fn new(
+        process: AudioObjectID,
+        label: &str,
+        targets: &[(AudioObjectID, String)],
+        device_index: u32,
+        gain: f32,
+    ) -> Result<Route> {
         let tap = ProcessTap::new(process, true, &format!("Switch Sound: {label}"))?;
         let uids: Vec<String> = targets.iter().map(|(_, u)| u.clone()).collect();
         let aggregate = Aggregate::new(&format!("Switch Sound: {label}"), tap.uid(), &uids)?;
@@ -374,12 +384,18 @@ impl Route {
         let state = PlayThrough {
             tap_index: sub_inputs,
             out_groups: targets.iter().map(|(id, _)| stream_count(*id, true)).collect(),
-            gain: AtomicU32::new(1.0f32.to_bits()),
+            gain: AtomicU32::new(gain.to_bits()),
+            applied: AtomicU32::new(gain.to_bits()),
         };
         // Chỉ bật luồng vào của tap, tắt micro của các thiết bị con.
         let on: Vec<bool> = (0..total_inputs).map(|i| i >= sub_inputs).collect();
         let io = IoProc::start(aggregate.id(), state, Some(&on))?;
         Ok(Route { _io: io, _aggregate: aggregate, _tap: tap, targets: uids, device_index })
+    }
+
+    /// Đổi hệ số âm lượng; có hiệu lực từ chu kỳ âm thanh kế tiếp, không tạo lại tap.
+    pub fn set_gain(&self, gain: f32) {
+        self._io.state().gain.store(gain.to_bits(), Ordering::Relaxed);
     }
 }
 
@@ -468,6 +484,9 @@ pub struct Combo {
 pub struct Registry {
     /// process object -> route.
     pub routes: Vec<(AudioObjectID, Route)>,
+    /// process object -> âm lượng / tắt tiếng phần mềm (chỉ giữ mức khác mặc định).
+    /// Tách khỏi route để giữ nguyên khi đổi thiết bị.
+    pub levels: Vec<(AudioObjectID, Level)>,
     pub combos: Vec<Combo>,
     pub next_combo: u32,
     /// Số backend đang mở; về 0 thì gỡ mọi route.
@@ -475,7 +494,7 @@ pub struct Registry {
 }
 
 pub static REGISTRY: Mutex<Registry> =
-    Mutex::new(Registry { routes: Vec::new(), combos: Vec::new(), next_combo: 0, users: 0 });
+    Mutex::new(Registry { routes: Vec::new(), levels: Vec::new(), combos: Vec::new(), next_combo: 0, users: 0 });
 
 pub fn registry() -> std::sync::MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
@@ -484,6 +503,18 @@ pub fn registry() -> std::sync::MutexGuard<'static, Registry> {
 impl Registry {
     pub fn route(&self, process: AudioObjectID) -> Option<&Route> {
         self.routes.iter().find(|(p, _)| *p == process).map(|(_, r)| r)
+    }
+
+    /// Mức âm lượng phần mềm của ứng dụng (mặc định 100%, không tắt tiếng).
+    pub fn level(&self, process: AudioObjectID) -> Level {
+        self.levels.iter().find(|(p, _)| *p == process).map(|(_, l)| *l).unwrap_or_default()
+    }
+
+    pub fn set_level(&mut self, process: AudioObjectID, level: Level) {
+        self.levels.retain(|(p, _)| *p != process);
+        if !level.is_default() {
+            self.levels.push((process, level));
+        }
     }
 
     /// Gỡ route (bản gốc bật tiếng lại). Trả về route đã gỡ để drop ngoài khoá nếu muốn.

@@ -143,8 +143,15 @@ fn run() -> Result<()> {
                 be.set_stream_volume(s, percent)?;
                 println!("#{} {}: {}%", s.index, s.display_name(), percent.min(150));
             }
+            // macOS: âm lượng từng ứng dụng đi qua process tap của tiến trình này (xem hold_routes).
+            #[cfg(target_os = "macos")]
+            if percent != 100 {
+                hold_routes(false);
+            }
         }
         Cmd::Mute { stream, mode } => {
+            #[cfg(target_os = "macos")]
+            let mut held = false;
             let streams = be.streams()?;
             for s in select::find_streams(&streams, &stream)? {
                 let mute = match mode.as_str() {
@@ -155,19 +162,28 @@ fn run() -> Result<()> {
                 };
                 be.set_stream_mute(s.index, mute)?;
                 println!("#{} {}: {}", s.index, s.display_name(), if mute { t!("đã tắt tiếng") } else { t!("có tiếng") });
+                #[cfg(target_os = "macos")]
+                {
+                    held |= mute;
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if held {
+                hold_routes(false);
             }
         }
     }
     Ok(())
 }
 
-/// macOS: chuyển ứng dụng bằng process tap chỉ có hiệu lực khi tiến trình tạo ra nó còn chạy
-/// (thoát thì macOS gỡ tap, ứng dụng về thiết bị của nó), nên lệnh giữ chạy tới khi Ctrl+C.
+/// macOS: chuyển ứng dụng / chỉnh âm lượng từng ứng dụng bằng process tap chỉ có hiệu lực khi tiến trình
+/// tạo ra nó còn chạy (thoát thì macOS gỡ tap, ứng dụng về thiết bị và âm lượng của nó), nên lệnh giữ
+/// chạy tới khi Ctrl+C.
 #[cfg(target_os = "macos")]
 fn hold_routes(_multi: bool) {
     println!(
         "{}",
-        t!("macOS: giữ lệnh này chạy để giữ chuyển âm thanh (Ctrl+C để dừng). App Switch Sound đang mở thì tự giữ, không cần lệnh này.")
+        t!("macOS: giữ lệnh này chạy để giữ chuyển âm thanh / âm lượng (Ctrl+C để dừng). Dùng app Switch Sound thì app tự giữ, không cần lệnh này.")
     );
     loop {
         std::thread::park();
@@ -324,7 +340,7 @@ fn localize(cmd: Command) -> Command {
             c.about(t!("Đặt thiết bị phát mặc định cho hệ thống"))
                 .mut_arg("move_all", |a| a.help(t!("Chuyển luôn mọi luồng đang phát sang thiết bị này")))
         })
-        .mut_subcommand("volume", |c| c.about(t!("Đặt âm lượng (0-150%) cho ứng dụng")))
+        .mut_subcommand("volume", |c| c.about(t!("Đặt âm lượng (0-150%) cho ứng dụng (macOS: lệnh giữ chạy khi khác 100%)")))
         .mut_subcommand("port", |c| {
             c.about(t!("Đổi cổng của thiết bị. VD: `port loa headphones`, `port loa speaker`"))
                 .long_about(None)
@@ -333,7 +349,7 @@ fn localize(cmd: Command) -> Command {
         .mut_subcommand("watch", |c| {
             c.about(t!("Theo dõi sự kiện trực tiếp: cắm/rút tai nghe, Bluetooth kết nối/ngắt, app mới phát..."))
         })
-        .mut_subcommand("mute", |c| c.about(t!("Tắt tiếng / bật tiếng ứng dụng: on | off | toggle")))
+        .mut_subcommand("mute", |c| c.about(t!("Tắt tiếng / bật tiếng ứng dụng: on | off | toggle (macOS: lệnh giữ chạy khi tắt tiếng)")))
 }
 
 #[cfg(test)]
