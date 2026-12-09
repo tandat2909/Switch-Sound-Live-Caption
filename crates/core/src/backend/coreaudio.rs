@@ -273,12 +273,13 @@ fn retune(stream: AudioObjectID) -> Result<()> {
     let outputs = output_device_ids()?;
     let natural = process_device(stream, &outputs, default_output().unwrap_or(0));
     let natural_uid = outputs.iter().find(|(id, _)| *id == natural).map(|(_, u)| u.clone());
-    let level = registry().level(stream);
-    let gain = level.gain(MAX_VOLUME_PERCENT);
 
-    let stale = {
+    // Đọc mức và route trong CÙNG một lần khoá: luồng khác (watcher / worker) không chen vào giữa được.
+    let (stale, gain) = {
         let mut reg = registry();
-        match reg.route(stream) {
+        let level = reg.level(stream);
+        let gain = level.gain(MAX_VOLUME_PERCENT);
+        let stale = match reg.route(stream) {
             Some(r) => {
                 let at_natural = r.targets.len() == 1 && r.targets.first() == natural_uid.as_ref();
                 if needs_route(at_natural, level) {
@@ -289,7 +290,8 @@ fn retune(stream: AudioObjectID) -> Result<()> {
             }
             None if level.is_default() => return Ok(()),
             None => None,
-        }
+        };
+        (stale, gain)
     };
     if stale.is_some() {
         drop(stale); // huỷ tap / aggregate ngoài khoá
@@ -304,6 +306,8 @@ fn retune(stream: AudioObjectID) -> Result<()> {
     let route = Route::new(stream, &label, &[(natural, uid)], natural, gain)?;
     let replaced = {
         let mut reg = registry();
+        // Mức có thể vừa đổi trong lúc tạo tap (ngoài khoá): áp mức mới nhất trước khi đưa vào sổ.
+        route.set_gain(reg.level(stream).gain(MAX_VOLUME_PERCENT));
         let old = reg.take_route(stream);
         reg.routes.push((stream, route));
         old
