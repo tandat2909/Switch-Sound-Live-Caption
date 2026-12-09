@@ -707,6 +707,14 @@ fn apply(e: &mut Entry, ev: SessionEvent) {
                 Status::SourceGone => ("gone", t!("Nguồn đã ngừng phát — phụ đề vẫn được giữ để sao chép / lưu"), -1),
                 Status::Error(e) => ("error", t!("Lỗi: {}", e), -1),
             };
+            // Model vừa tải xong: bỏ chữ "chưa tải" trong danh sách chọn.
+            if kind == "listen" {
+                let speech = catalog::speech_models();
+                if let Some(cur) = speech.get(win.get_model_index().max(0) as usize) {
+                    let (opts, _) = model_options(&speech, &cur.id);
+                    win.set_model_options(ModelRc::new(VecModel::from(opts)));
+                }
+            }
             win.set_status_kind(kind.into());
             win.set_status_text(text.into());
             win.set_progress(progress);
