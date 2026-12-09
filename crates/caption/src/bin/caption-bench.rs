@@ -130,6 +130,8 @@ fn main() {
                 };
                 switch_sound_caption::ai_bridge::set(switch_sound_caption::ai_bridge::Routes {
                     stt: Some(switch_sound_caption::ai_bridge::Route { name: "llama.cpp".into(), endpoint }),
+                    // STT_LANG=vi: báo trước ngôn ngữ nói (như ô "Ngôn ngữ nói" trong app).
+                    stt_lang: std::env::var("STT_LANG").ok(),
                     ..Default::default()
                 });
             }

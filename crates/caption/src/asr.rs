@@ -131,12 +131,14 @@ impl Transcriber {
                 Ok(Transcriber::Whisper(Box::new(crate::whisper::WhisperEngine::new(&entry, gpu, c.threads)?)))
             }
             models::Engine::Api => {
-                let route = crate::ai_bridge::get().stt.ok_or_else(|| switch_sound_core::t!("Chưa chọn nhà cung cấp AI để nhận dạng"))?;
-                Ok(Transcriber::Api(Box::new(crate::api_stt::ApiEngine::new(route.endpoint, None)?)))
+                let routes = crate::ai_bridge::get();
+                let route = routes.stt.ok_or_else(|| switch_sound_core::t!("Chưa chọn nhà cung cấp AI để nhận dạng"))?;
+                Ok(Transcriber::Api(Box::new(crate::api_stt::ApiEngine::new(route.endpoint, routes.stt_lang)?)))
             }
             models::Engine::ApiRealtime => {
-                let route = crate::ai_bridge::get().stt.ok_or_else(|| switch_sound_core::t!("Chưa chọn nhà cung cấp AI để nhận dạng"))?;
-                Ok(Transcriber::Realtime(Box::new(crate::realtime_stt::RealtimeEngine::new(route.endpoint, None)?)))
+                let routes = crate::ai_bridge::get();
+                let route = routes.stt.ok_or_else(|| switch_sound_core::t!("Chưa chọn nhà cung cấp AI để nhận dạng"))?;
+                Ok(Transcriber::Realtime(Box::new(crate::realtime_stt::RealtimeEngine::new(route.endpoint, routes.stt_lang)?)))
             }
         }
     }

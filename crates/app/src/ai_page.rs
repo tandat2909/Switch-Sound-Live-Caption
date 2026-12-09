@@ -89,6 +89,7 @@ pub fn apply_routes(config: &SharedConfig) {
         translate: route(&cfg.ai.translate_with, false),
         stt: route(&cfg.ai.stt_with, true),
         stt_realtime: realtime,
+        stt_lang: cfg.ai.stt_lang.clone(),
     });
 }
 
@@ -371,6 +372,27 @@ fn stt_options(cfg: &switch_sound_core::Config, none_label: String) -> Vec<(Opti
     v
 }
 
+/// Ngôn ngữ nói cho nhận dạng qua AI: (mã hoặc None = tự nhận diện, tên hiển thị).
+fn stt_lang_options() -> Vec<(Option<String>, String)> {
+    let mut v = vec![(None, t!("Tự nhận diện"))];
+    for (code, name) in [
+        ("vi", t!("Tiếng Việt")),
+        ("en", t!("Tiếng Anh")),
+        ("zh", t!("Tiếng Trung")),
+        ("ja", t!("Tiếng Nhật")),
+        ("ko", t!("Tiếng Hàn")),
+        ("fr", t!("Tiếng Pháp")),
+        ("de", t!("Tiếng Đức")),
+        ("es", t!("Tiếng Tây Ban Nha")),
+        ("ru", t!("Tiếng Nga")),
+        ("th", t!("Tiếng Thái")),
+        ("id", t!("Tiếng Indonesia")),
+    ] {
+        v.push((Some(code.to_string()), name));
+    }
+    v
+}
+
 fn set_select(
     opts: &[(Option<String>, String)],
     current: &Option<String>,
@@ -428,6 +450,7 @@ pub fn refresh(ui: &AppWindow, config: &SharedConfig) {
         .or_else(|| stt.iter().position(|(id, _, _)| *id == cfg.ai.stt_with))
         .unwrap_or(0);
     ui.set_ai_stt_index(idx as i32);
+    set_select(&stt_lang_options(), &cfg.ai.stt_lang, |m| ui.set_ai_stt_lang_options(m), |i| ui.set_ai_stt_lang_index(i));
     let sum = use_options(&cfg, |i| i.caps.chat, t!("Không dùng"));
     set_select(&sum, &cfg.ai.summary_with, |m| ui.set_ai_summary_options(m), |i| ui.set_ai_summary_index(i));
 
@@ -826,6 +849,8 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
                     .unwrap_or((None, false));
                 cfg.ai.stt_with = id;
                 cfg.ai.stt_realtime = rt;
+            } else if kind.as_str() == "stt-lang" {
+                cfg.ai.stt_lang = stt_lang_options().get(pick).and_then(|(code, _)| code.clone());
             } else {
                 let (opts, slot) = match kind.as_str() {
                     "translate" => (use_options(&snapshot, |i| i.caps.chat, String::new()), &mut cfg.ai.translate_with),

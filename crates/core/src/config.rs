@@ -66,6 +66,9 @@ pub struct AiSettings {
     pub stt_with: Option<String>,
     /// Nhận dạng qua API theo kiểu realtime (WebSocket) thay vì theo câu, nếu nhà cung cấp hỗ trợ.
     pub stt_realtime: bool,
+    /// Ngôn ngữ nói khi nhận dạng qua API ("vi", "en"…; None = tự nhận diện). Báo trước ngôn ngữ giúp
+    /// model không đoán nhầm câu ngắn sang ngôn ngữ khác.
+    pub stt_lang: Option<String>,
     /// Nhà cung cấp dùng để tóm tắt phụ đề.
     pub summary_with: Option<String>,
 }

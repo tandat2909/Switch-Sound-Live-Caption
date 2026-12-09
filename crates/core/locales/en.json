@@ -256,5 +256,16 @@
   "nạp model {}": "load model {}",
   "yêu cầu không hợp lệ: {}": "invalid request: {}",
   "không nạp được Whisper: {}": "could not load Whisper: {}",
-  "không nạp được VAD: {}": "could not load VAD: {}"
+  "không nạp được VAD: {}": "could not load VAD: {}",
+  "Tiếng Việt": "Vietnamese",
+  "Tiếng Anh": "English",
+  "Tiếng Trung": "Chinese",
+  "Tiếng Nhật": "Japanese",
+  "Tiếng Hàn": "Korean",
+  "Tiếng Pháp": "French",
+  "Tiếng Đức": "German",
+  "Tiếng Tây Ban Nha": "Spanish",
+  "Tiếng Nga": "Russian",
+  "Tiếng Thái": "Thai",
+  "Tiếng Indonesia": "Indonesian"
 }

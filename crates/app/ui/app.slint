@@ -2387,6 +2387,8 @@ export component AppWindow inherits Window {
     in property <int> ai-translate-index;
     in property <[string]> ai-stt-options;
     in property <int> ai-stt-index;
+    in property <[string]> ai-stt-lang-options;
+    in property <int> ai-stt-lang-index;
     in property <[string]> ai-summary-options;
     in property <int> ai-summary-index;
     // Hộp thoại kết nối
@@ -2539,7 +2541,7 @@ export component AppWindow inherits Window {
     callback toggle-sidebar();
     callback ai-detect();
     callback ai-configure(string);
-    callback ai-set-use(string, int);   // "translate" | "stt" | "summary", chỉ số trong danh sách
+    callback ai-set-use(string, int);   // "translate" | "stt" | "stt-lang" | "summary", chỉ số trong danh sách
     callback ai-get-key();
     callback ai-oauth-login();
     callback ai-test();
@@ -3867,6 +3869,19 @@ export component AppWindow inherits Window {
                                         options: root.ai-stt-options;
                                         current: root.ai-stt-index;
                                         picked(i) => { root.ai-set-use("stt", i); }
+                                    }
+                                }
+                            }
+                            if root.ai-stt-index > 0: SettingRow {
+                                title: @tr("Ngôn ngữ nói");
+                                description: @tr("Báo trước ngôn ngữ để AI không đoán nhầm câu ngắn sang ngôn ngữ khác.");
+                                VerticalLayout {
+                                    alignment: center;
+                                    SelectBox {
+                                        label: @tr("Ngôn ngữ nói");
+                                        options: root.ai-stt-lang-options;
+                                        current: root.ai-stt-lang-index;
+                                        picked(i) => { root.ai-set-use("stt-lang", i); }
                                     }
                                 }
                             }

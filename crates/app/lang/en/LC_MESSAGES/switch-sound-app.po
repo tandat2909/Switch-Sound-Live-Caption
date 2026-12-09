@@ -1044,3 +1044,9 @@ msgstr "Close floating captions"
 
 msgid "{} · đang chờ giọng nói..."
 msgstr "{} · waiting for speech..."
+
+msgid "Ngôn ngữ nói"
+msgstr "Spoken language"
+
+msgid "Báo trước ngôn ngữ để AI không đoán nhầm câu ngắn sang ngôn ngữ khác."
+msgstr "Tell the AI the language so it does not mistake short phrases for another language."

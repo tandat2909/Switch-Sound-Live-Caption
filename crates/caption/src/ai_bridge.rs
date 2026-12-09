@@ -25,10 +25,12 @@ pub struct Routes {
     /// Nhận dạng realtime (WebSocket) thay vì theo câu (`/audio/transcriptions`).
     /// Chỉ bật khi nhà cung cấp hỗ trợ; app đã kiểm tra trước khi đặt.
     pub stt_realtime: bool,
+    /// Ngôn ngữ nói khi nhận dạng qua AI API (None = tự nhận diện).
+    pub stt_lang: Option<String>,
 }
 
 fn cell() -> &'static RwLock<Routes> {
-    static R: RwLock<Routes> = RwLock::new(Routes { translate: None, stt: None, stt_realtime: false });
+    static R: RwLock<Routes> = RwLock::new(Routes { translate: None, stt: None, stt_realtime: false, stt_lang: None });
     &R
 }
 
