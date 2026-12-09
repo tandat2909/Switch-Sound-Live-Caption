@@ -129,7 +129,14 @@ if ($missing.Count -gt 0) {
 # 2. Build
 # ---------------------------------------------------------------------------
 $version = (Select-String -Path 'Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'target' }
+# Thư mục build NGẮN ở gốc ổ đĩa (VD D:\sst): whisper.cpp (CMake + MSBuild, backend Vulkan) tạo thư mục
+# lồng rất sâu, đặt dưới <dự án>\target thì vượt giới hạn 260 ký tự của Windows và MSBuild báo
+# "exceeds the OS max path limit". Đặt CARGO_TARGET_DIR nếu muốn chỗ khác (càng ngắn càng tốt).
+if (-not $env:CARGO_TARGET_DIR) {
+    $env:CARGO_TARGET_DIR = Join-Path ([System.IO.Path]::GetPathRoot($PSScriptRoot)) 'sst'
+}
+$targetDir = $env:CARGO_TARGET_DIR
+Write-Host "  Thư mục build: $targetDir"
 $release = Join-Path $targetDir 'release'
 
 if (-not $NoBuild) {
