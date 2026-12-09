@@ -104,10 +104,13 @@ export struct SummaryItem {
 }
 
 export struct GpuRow {
+    id: string,          // tên card lưu vào cấu hình; "" = Tự động
     name: string,
     ok: bool,
     status: string,
     note: string,
+    selectable: bool,    // bấm để chọn card chạy Whisper (Windows / Linux có nhiều card)
+    selected: bool,
 }
 
 export struct RuleData {
@@ -2513,6 +2516,7 @@ export component AppWindow inherits Window {
     callback model-delete(string);
     callback model-remove(string);
     callback set-compute-device(string);
+    callback select-gpu(string);                          // tên card, "" = Tự động
     callback set-cpu-threads(int);
     callback add-model(string, string, string, string);   // loại, tên, nguồn, ngôn ngữ
     callback model-open(string);
@@ -3216,8 +3220,30 @@ export component AppWindow inherits Window {
                                         color: Theme.dim;
                                         font-size: 12px;
                                     }
-                                    for g in root.gpus: HorizontalLayout {
+                                    for g in root.gpus: Rectangle {
+                                      border-radius: 8px;
+                                      // Card đang chạy Whisper: nền nhấn mạnh khi đang ở chế độ GPU.
+                                      background: g.selected && root.compute-device == "gpu" ? Theme.accent.with-alpha(0.12)
+                                          : g.selectable && gpu-touch.has-hover ? Theme.border.with-alpha(0.5) : transparent;
+                                      gpu-touch := TouchArea {
+                                        enabled: g.selectable;
+                                        mouse-cursor: g.selectable ? MouseCursor.pointer : MouseCursor.default;
+                                        clicked => { root.select-gpu(g.id); }
+                                      }
+                                      HorizontalLayout {
+                                        padding-left: g.selectable ? 6px : 0px;
+                                        padding-right: g.selectable ? 6px : 0px;
+                                        padding-top: g.selectable ? 4px : 0px;
+                                        padding-bottom: g.selectable ? 4px : 0px;
                                         spacing: 10px;
+                                        if g.selectable: Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 14px;
+                                            height: 14px;
+                                            border-radius: 7px;
+                                            border-width: g.selected ? 4px : 1.5px;
+                                            border-color: g.selected ? Theme.accent : Theme.dim;
+                                        }
                                         Icon {
                                             y: (parent.height - self.height) / 2;
                                             source: @image-url("icons/monitor.svg");
@@ -3245,6 +3271,7 @@ export component AppWindow inherits Window {
                                             overflow: elide;
                                             horizontal-stretch: 1;
                                         }
+                                      }
                                     }
                                 }
                             }

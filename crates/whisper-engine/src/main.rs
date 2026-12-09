@@ -8,7 +8,11 @@
 //!   {"t":"final","text":"...","lang":"vi","start":1.23,"end":4.56}   (giây tính từ mẫu đầu tiên)
 //!   {"t":"error","msg":"..."}
 //!
-//! Tham số: --model <ggml.bin> --vad <ggml-silero.bin> [--gpu] [--threads N] [--lang xx|auto]
+//! Tham số: --model <ggml.bin> --vad <ggml-silero.bin> [--gpu] [--gpu-device N] [--threads N] [--lang xx|auto]
+//!
+//! `--list-gpus`: in các GPU whisper.cpp dùng được (mỗi dòng một JSON) rồi thoát, không nạp model:
+//!   {"t":"gpu","index":0,"name":"Intel(R) UHD Graphics 630","discrete":false}
+//! `index` là số truyền cho `--gpu-device`. Không có `--gpu-device` thì tự chọn (ưu tiên card rời).
 
 use std::io::{Read, Write};
 use std::sync::mpsc;
@@ -47,6 +51,7 @@ struct Args {
     model: String,
     vad: String,
     gpu: bool,
+    gpu_device: Option<i32>,
     threads: i32,
     lang: String,
 }
@@ -58,16 +63,69 @@ fn args() -> Args {
         model: get("--model").unwrap_or_default(),
         vad: get("--vad").unwrap_or_default(),
         gpu: a.iter().any(|x| x == "--gpu"),
+        gpu_device: get("--gpu-device").and_then(|v| v.parse().ok()),
         threads: get("--threads").and_then(|v| v.parse().ok()).unwrap_or(4),
         lang: get("--lang").unwrap_or_else(|| "auto".into()),
     }
 }
 
+struct Gpu {
+    /// Chỉ số theo cách đếm của whisper.cpp (`whisper_backend_init_gpu`): chỉ đếm thiết bị GPU / IGPU.
+    index: i32,
+    name: String,
+    /// Card rời (GPU) hay tích hợp (IGPU).
+    discrete: bool,
+}
+
+/// Các GPU whisper.cpp dùng được, đánh số đúng như `WhisperContextParameters::gpu_device`.
+fn gpus() -> Vec<Gpu> {
+    use whisper_rs::whisper_rs_sys as sys;
+    let (gpu, igpu) =
+        (sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU, sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU);
+    let mut out = Vec::new();
+    // SAFETY: các hàm registry của ggml chỉ đọc danh sách thiết bị đã đăng ký (backend biên dịch tĩnh);
+    // chuỗi mô tả do ggml giữ suốt đời tiến trình.
+    unsafe {
+        for i in 0..sys::ggml_backend_dev_count() {
+            let dev = sys::ggml_backend_dev_get(i);
+            let ty = sys::ggml_backend_dev_type(dev);
+            if ty != gpu && ty != igpu {
+                continue;
+            }
+            let name = std::ffi::CStr::from_ptr(sys::ggml_backend_dev_description(dev)).to_string_lossy().into_owned();
+            out.push(Gpu { index: out.len() as i32, name, discrete: ty == gpu });
+        }
+    }
+    out
+}
+
+/// Tự chọn GPU: ưu tiên card rời hơn card tích hợp.
+///
+/// whisper.cpp mặc định lấy GPU đầu tiên theo thứ tự Vulkan trả về; laptop có cả Intel UHD lẫn
+/// NVIDIA thì Intel thường đứng trước, nên Whisper chạy trên card tích hợp (có khi chậm hơn cả CPU).
+fn auto_gpu(list: &[Gpu]) -> i32 {
+    list.iter().find(|g| g.discrete).or(list.first()).map_or(0, |g| g.index)
+}
+
 fn main() {
     i18n::init_from_env();
+    if std::env::args().any(|x| x == "--list-gpus") {
+        for g in gpus() {
+            emit(json!({"t": "gpu", "index": g.index, "name": g.name, "discrete": g.discrete}));
+        }
+        return;
+    }
     let a = args();
     let mut cp = WhisperContextParameters::default();
     cp.use_gpu(a.gpu);
+    if a.gpu {
+        let list = gpus();
+        let dev = a.gpu_device.filter(|d| list.iter().any(|g| g.index == *d)).unwrap_or_else(|| auto_gpu(&list));
+        if let Some(g) = list.iter().find(|g| g.index == dev) {
+            eprintln!("GPU {}: {} ({})", g.index, g.name, if g.discrete { "card rời" } else { "card tích hợp" });
+        }
+        cp.gpu_device(dev);
+    }
     let ctx = match WhisperContext::new_with_params(&a.model, cp) {
         Ok(c) => c,
         Err(e) => return emit(json!({"t": "error", "msg": t!("không nạp được Whisper: {}", e)})),

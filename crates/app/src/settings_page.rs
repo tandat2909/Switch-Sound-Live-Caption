@@ -4,11 +4,13 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use switch_sound_caption::asr::{self, Compute};
 use switch_sound_caption::models::{self as catalog, Engine, SpeechEntry, Source, TranslateKind, TranslationEntry};
 use switch_sound_caption::transcript::default_save_dir;
+use switch_sound_caption::whisper::{self, WhisperGpu};
 use switch_sound_caption::{download, gpu};
 
 use switch_sound_core::t;
@@ -34,16 +36,65 @@ fn default_threads() -> u32 {
     (n / 2).clamp(1, 4)
 }
 
+/// Các GPU mà tiến trình Whisper thấy (`switch-sound-whisper --list-gpus`), đọc một lần ở luồng nền.
+/// Chưa đọc xong thì `None`. macOS không dùng (Metal chỉ có một GPU).
+static WHISPER_GPUS: OnceLock<Vec<WhisperGpu>> = OnceLock::new();
+
 /// Áp cấu hình bộ xử lý cho bộ nhận dạng.
 pub fn apply_compute(config: &SharedConfig) {
     let c = config.lock().unwrap();
     let threads = c.cpu_threads.unwrap_or_else(default_threads) as i32;
     let gpu = c.compute_device.as_deref() == Some("gpu") && gpu::any_vulkan_gpu();
-    asr::set_compute(Compute { threads, provider: if gpu { "gpu".into() } else { "cpu".into() } });
+    // Card đã chọn theo tên -> số thứ tự hiện tại; không còn card đó (hoặc chưa đọc xong danh sách) thì tự chọn.
+    let gpu_device = c
+        .gpu_name
+        .as_deref()
+        .and_then(|name| WHISPER_GPUS.get()?.iter().find(|g| g.name == name).map(|g| g.index));
+    asr::set_compute(Compute { threads, provider: if gpu { "gpu".into() } else { "cpu".into() }, gpu_device });
 }
 
-fn gpu_rows() -> (Vec<GpuRow>, bool) {
+/// Card tự chọn khi người dùng để "Tự động": card rời trước, không có thì card đầu tiên
+/// (cùng quy tắc với `switch-sound-whisper`).
+fn auto_gpu(list: &[WhisperGpu]) -> Option<&WhisperGpu> {
+    list.iter().find(|g| g.discrete).or(list.first())
+}
+
+fn gpu_kind(g: &WhisperGpu) -> String {
+    if g.discrete {
+        t!("card rời")
+    } else {
+        t!("card tích hợp")
+    }
+}
+
+/// Dòng GPU trên trang Cài đặt. Có danh sách từ tiến trình Whisper thì mỗi card một dòng chọn được,
+/// thêm dòng "Tự động" ở đầu; không có (macOS, chưa đọc xong, lỗi) thì hiện như cũ, không chọn được.
+fn gpu_rows(selected: Option<&str>) -> (Vec<GpuRow>, bool) {
     let loader = gpu::vulkan_loader();
+    if let Some(list) = WHISPER_GPUS.get().filter(|l| loader && !l.is_empty()) {
+        let ready = t!("Vulkan sẵn sàng");
+        // Tên đã lưu không còn trong danh sách (card bị tháo) thì coi như "Tự động".
+        let selected = selected.filter(|s| list.iter().any(|g| g.name == *s));
+        let mut rows = vec![GpuRow {
+            id: "".into(),
+            name: t!("Tự động").into(),
+            ok: true,
+            status: ready.clone().into(),
+            note: auto_gpu(list).map(|g| format!("→ {}", g.name)).unwrap_or_default().into(),
+            selectable: true,
+            selected: selected.is_none(),
+        }];
+        rows.extend(list.iter().map(|g| GpuRow {
+            id: g.name.as_str().into(),
+            name: g.name.as_str().into(),
+            ok: true,
+            status: ready.clone().into(),
+            note: gpu_kind(g).into(),
+            selectable: true,
+            selected: selected == Some(g.name.as_str()),
+        }));
+        return (rows, true);
+    }
     let gpus = gpu::detect();
     let usable = loader && gpus.iter().any(|g| g.vulkan);
     let rows = gpus
@@ -51,6 +102,7 @@ fn gpu_rows() -> (Vec<GpuRow>, bool) {
         .map(|g| {
             let ok = g.vulkan && loader;
             GpuRow {
+                id: "".into(),
                 name: format!("{} · {}", g.vendor, g.driver).into(),
                 ok,
                 status: if !ok {
@@ -62,6 +114,8 @@ fn gpu_rows() -> (Vec<GpuRow>, bool) {
                 }
                 .into(),
                 note: g.note.into(),
+                selectable: false,
+                selected: false,
             }
         })
         .collect();
@@ -254,7 +308,8 @@ pub fn refresh(ui: &AppWindow, config: &SharedConfig) {
     ui.set_speech_models(ModelRc::new(VecModel::from(speech)));
     ui.set_translate_models(ModelRc::new(VecModel::from(tr)));
 
-    let (gpus, usable) = gpu_rows();
+    let gpu_name = config.lock().unwrap().gpu_name.clone();
+    let (gpus, usable) = gpu_rows(gpu_name.as_deref());
     ui.set_gpus(ModelRc::new(VecModel::from(gpus)));
     ui.set_gpu_available(usable);
 
@@ -578,6 +633,16 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
     ui.set_gpu_api(if cfg!(target_os = "macos") { "Metal" } else { "Vulkan" }.into());
     apply_compute(&config);
     refresh(ui, &config);
+    // Danh sách GPU cần khởi tạo Vulkan trong tiến trình Whisper (dưới một giây): đọc ở luồng nền, xong thì
+    // áp lại card đã chọn và vẽ lại trang. macOS: Metal một GPU, không cần chọn.
+    if !cfg!(target_os = "macos") && gpu::vulkan_loader() {
+        let (w, c) = (ui.as_weak(), config.clone());
+        std::thread::spawn(move || {
+            let _ = WHISPER_GPUS.set(whisper::list_gpus());
+            apply_compute(&c);
+            let _ = w.upgrade_in_event_loop(move |ui| refresh(&ui, &c));
+        });
+    }
     setup_style(ui, &config);
 
     let (w, c) = (ui.as_weak(), config.clone());
@@ -611,6 +676,20 @@ pub fn setup(ui: &AppWindow, config: SharedConfig) {
         {
             let mut cfg = c.lock().unwrap();
             cfg.compute_device = Some(dev.to_string());
+            let _ = cfg.save();
+        }
+        apply_compute(&c);
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui, &c);
+        }
+    });
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_select_gpu(move |name| {
+        {
+            let mut cfg = c.lock().unwrap();
+            cfg.gpu_name = (!name.is_empty()).then(|| name.to_string());
+            // Chọn một card nghĩa là muốn chạy GPU.
+            cfg.compute_device = Some("gpu".into());
             let _ = cfg.save();
         }
         apply_compute(&c);

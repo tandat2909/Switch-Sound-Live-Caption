@@ -40,11 +40,13 @@ pub(crate) fn pick(dir: &Path, prefix: &str) -> Option<String> {
 pub struct Compute {
     pub threads: i32,
     pub provider: String,
+    /// GPU người dùng chọn (chỉ số của `whisper::list_gpus`); `None` = tự chọn, ưu tiên card rời.
+    pub gpu_device: Option<i32>,
 }
 
 impl Default for Compute {
     fn default() -> Self {
-        Self { threads: 2, provider: "cpu".into() }
+        Self { threads: 2, provider: "cpu".into(), gpu_device: None }
     }
 }
 
@@ -125,7 +127,7 @@ impl Transcriber {
             }
             models::Engine::Whisper => {
                 let c = compute();
-                let gpu = c.provider != "cpu";
+                let gpu = (c.provider != "cpu").then_some(c.gpu_device);
                 Ok(Transcriber::Whisper(Box::new(crate::whisper::WhisperEngine::new(&entry, gpu, c.threads)?)))
             }
             models::Engine::Api => {

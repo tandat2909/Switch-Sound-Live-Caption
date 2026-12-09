@@ -21,6 +21,37 @@ fn binary() -> PathBuf {
     PathBuf::from("switch-sound-whisper")
 }
 
+/// Một GPU whisper.cpp dùng được (theo `switch-sound-whisper --list-gpus`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WhisperGpu {
+    /// Số truyền cho `--gpu-device`.
+    pub index: i32,
+    pub name: String,
+    /// Card rời (true) hay tích hợp (false).
+    pub discrete: bool,
+}
+
+/// Hỏi tiến trình Whisper các GPU nó dùng được (khởi tạo Vulkan, khoảng dưới một giây; không nạp model).
+/// Lỗi / không có GPU thì trả danh sách rỗng. Gọi ở luồng nền.
+pub fn list_gpus() -> Vec<WhisperGpu> {
+    let mut cmd = Command::new(binary());
+    crate::no_console(&mut cmd);
+    cmd.arg("--list-gpus").stdin(Stdio::null()).stderr(Stdio::null());
+    let Ok(out) = cmd.output() else { return Vec::new() };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["t"] == "gpu")
+        .filter_map(|v| {
+            Some(WhisperGpu {
+                index: v["index"].as_i64()? as i32,
+                name: v["name"].as_str()?.to_string(),
+                discrete: v["discrete"].as_bool().unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
 enum Msg {
     Ready,
     Speaking(bool),
@@ -55,7 +86,8 @@ fn parse(line: &str) -> Option<Msg> {
 }
 
 impl WhisperEngine {
-    pub fn new(entry: &SpeechEntry, gpu: bool, threads: i32) -> Result<Self, String> {
+    /// `gpu`: `None` = chạy CPU; `Some(None)` = GPU tự chọn (ưu tiên card rời); `Some(Some(i))` = GPU số `i`.
+    pub fn new(entry: &SpeechEntry, gpu: Option<Option<i32>>, threads: i32) -> Result<Self, String> {
         let model = entry.whisper_file().ok_or_else(|| t!("chưa tải model {}", entry.label))?;
         let mut cmd = Command::new(binary());
         crate::no_console(&mut cmd);
@@ -63,8 +95,11 @@ impl WhisperEngine {
         cmd.arg("--model").arg(&model).arg("--vad").arg(vad_path());
         cmd.arg("--threads").arg(threads.max(1).to_string());
         cmd.arg("--lang").arg(entry.single_lang().unwrap_or("auto"));
-        if gpu {
+        if let Some(dev) = gpu {
             cmd.arg("--gpu");
+            if let Some(i) = dev {
+                cmd.arg("--gpu-device").arg(i.to_string());
+            }
         }
         let mut child = cmd
             .stdin(Stdio::piped())

@@ -15,8 +15,9 @@ serde_json.workspace = true
 switch-sound-core.workspace = true
 
 # GPU: Metal trên macOS (Apple Silicon và Mac Intel), Vulkan trên Linux / Windows.
+# raw-api: đọc danh sách thiết bị ggml để ưu tiên card rời hơn card tích hợp (src/main.rs, pick_gpu_device).
 [target.'cfg(target_os = "macos")'.dependencies]
-whisper-rs = { version = "0.16", features = ["metal"] }
+whisper-rs = { version = "0.16", features = ["metal", "raw-api"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-whisper-rs = { version = "0.16", features = ["vulkan"] }
+whisper-rs = { version = "0.16", features = ["vulkan", "raw-api"] }

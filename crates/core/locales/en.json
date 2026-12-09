@@ -62,6 +62,8 @@
   "Không dùng được": "Unavailable",
   "Metal sẵn sàng": "Metal ready",
   "Vulkan sẵn sàng": "Vulkan ready",
+  "card rời": "dedicated GPU",
+  "card tích hợp": "integrated GPU",
   "Tự nhận diện": "Auto-detect",
   "Zipformer · theo câu": "Zipformer · per sentence",
   "Đa ngôn ngữ": "Multilingual",

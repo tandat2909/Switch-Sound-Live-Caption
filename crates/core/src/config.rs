@@ -30,6 +30,10 @@ pub struct Config {
     /// Bộ xử lý cho nhận dạng: "cpu" | "gpu" (GPU qua Vulkan, dùng cho Whisper).
     #[serde(default)]
     pub compute_device: Option<String>,
+    /// GPU chạy Whisper, theo tên card (None = tự chọn, ưu tiên card rời). Lưu tên chứ không lưu số thứ
+    /// tự vì thứ tự Vulkan liệt kê có thể đổi (cập nhật driver, cắm card ngoài).
+    #[serde(default)]
+    pub gpu_name: Option<String>,
     /// Số luồng CPU cho nhận dạng / dịch (None = tự chọn).
     #[serde(default)]
     pub cpu_threads: Option<u32>,
@@ -147,7 +151,7 @@ fn yes() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None, ai: AiSettings::default(), sidebar_collapsed: false }
+        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, gpu_name: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None, ai: AiSettings::default(), sidebar_collapsed: false }
     }
 }
 

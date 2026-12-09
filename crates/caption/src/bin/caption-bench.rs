@@ -116,7 +116,7 @@ fn main() {
             let idx: u32 = args[2].parse().expect("index luồng");
             switch_sound_caption::models::migrate_old_layout();
             if let Ok(dev) = std::env::var("DEVICE") {
-                switch_sound_caption::asr::set_compute(switch_sound_caption::asr::Compute { threads: 4, provider: dev });
+                switch_sound_caption::asr::set_compute(switch_sound_caption::asr::Compute { threads: 4, provider: dev, gpu_device: None });
             }
             let model = args.get(3).cloned().unwrap_or_else(|| "multi".into());
             use switch_sound_core::AudioBackend;
@@ -176,7 +176,7 @@ fn main() {
         "whisper" => {
             switch_sound_caption::models::migrate_old_layout();
             if let Ok(dev) = std::env::var("DEVICE") {
-                switch_sound_caption::asr::set_compute(switch_sound_caption::asr::Compute { threads: 4, provider: dev });
+                switch_sound_caption::asr::set_compute(switch_sound_caption::asr::Compute { threads: 4, provider: dev, gpu_device: None });
             }
             eprintln!("[1] tạo Transcriber");
             let mut tr = switch_sound_caption::asr::Transcriber::new(&args[2]).expect("nạp");
