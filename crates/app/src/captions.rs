@@ -282,23 +282,35 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
 }
 
 /// Tab trình duyệt chuyển bài thường tạo luồng âm thanh mới (luồng cũ mất): cửa sổ phụ đề của tab
-/// đó chuyển sang thu luồng mới cùng trackid, phụ đề cũ giữ nguyên. Gọi mỗi khi danh sách luồng đổi.
-pub fn follow_tracks() {
+/// đó chuyển sang thu luồng mới cùng trackid, phụ đề cũ giữ nguyên. Gọi mỗi khi danh sách luồng đổi;
+/// `live`: các luồng đang có.
+///
+/// Việc ghép luồng <-> tab (MPRIS) là đoán theo thời điểm, có thể nhầm khi nhiều tab cùng phát, nên
+/// chỉ chuyển khi luồng đang thu đã thật sự mất, và không chuyển sang luồng mà cửa sổ khác đang thu.
+pub fn follow_tracks(live: &std::collections::HashSet<u32>) {
     OPEN.with(|o| {
-        for e in o.borrow_mut().values_mut() {
-            if e.track.is_none() {
-                e.track = crate::media::track_of(e.current);
+        let mut o = o.borrow_mut();
+        let mut taken: std::collections::HashSet<u32> = o.values().map(|e| e.current).collect();
+        for e in o.values_mut() {
+            if live.contains(&e.current) {
+                // Còn phát: nhớ tab của luồng (để theo khi luồng mất), không chuyển.
+                if let Some(t) = crate::media::track_of(e.current) {
+                    e.track = Some(t);
+                }
+                continue;
             }
             let Some(track) = e.track.as_deref() else { continue };
-            if let Some(st) = crate::media::stream_of(track) {
-                if st != e.current {
-                    if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
-                        eprintln!("phụ đề: tab {track} chuyển luồng {} -> {st}", e.current);
-                    }
-                    e.current = st;
-                    e.session.set_stream(st);
-                }
+            let Some(st) = crate::media::stream_of(track) else { continue };
+            if st == e.current || !live.contains(&st) || taken.contains(&st) {
+                continue;
             }
+            if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
+                eprintln!("phụ đề: tab {track} chuyển luồng {} -> {st} (luồng cũ đã mất)", e.current);
+            }
+            taken.remove(&e.current);
+            taken.insert(st);
+            e.current = st;
+            e.session.set_stream(st);
         }
     });
 }
