@@ -388,6 +388,16 @@ pub fn forget(stream: u32) {
 }
 
 /// Thông tin tab của luồng (để hiển thị).
+/// trackid của tab mà luồng `stream` thuộc về.
+pub fn track_of(stream: u32) -> Option<String> {
+    state().lock().unwrap().assign.get(&stream).cloned()
+}
+
+/// Luồng hiện tại của tab `trackid` (mỗi tab chỉ giữ luồng ghép gần nhất).
+pub fn stream_of(trackid: &str) -> Option<u32> {
+    state().lock().unwrap().assign.iter().find(|(_, t)| t.as_str() == trackid).map(|(s, _)| *s)
+}
+
 pub fn info(stream: u32) -> Option<TrackInfo> {
     let st = state().lock().unwrap();
     let trackid = st.assign.get(&stream)?;

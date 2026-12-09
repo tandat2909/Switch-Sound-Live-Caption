@@ -17,3 +17,11 @@ pub fn forget(_stream: u32) {}
 pub fn info(_stream: u32) -> Option<TrackInfo> {
     None
 }
+
+pub fn track_of(_stream: u32) -> Option<String> {
+    None
+}
+
+pub fn stream_of(_trackid: &str) -> Option<u32> {
+    None
+}

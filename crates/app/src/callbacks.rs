@@ -74,6 +74,24 @@ pub fn wire(ui: &AppWindow, tx: Sender<Cmd>, config: SharedConfig) {
         let _ = t.send(Cmd::RemoveRule { app: app.into() });
     });
 
+    // Thu nhỏ / mở rộng thanh bên (nhớ lại cho lần mở sau).
+    let (w, c) = (ui.as_weak(), config.clone());
+    ui.on_toggle_sidebar(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let v = !ui.get_sidebar_collapsed();
+        ui.set_sidebar_collapsed(v);
+        let mut cfg = c.lock().unwrap();
+        cfg.sidebar_collapsed = v;
+        if let Err(e) = cfg.save() {
+            eprintln!("không lưu được cấu hình: {e}");
+        }
+    });
+
+    // Nút "Thoát ứng dụng" ở thanh bên: thoát hẳn (đóng cửa sổ chỉ ẩn xuống khay).
+    ui.on_quit_app(|| {
+        let _ = slint::quit_event_loop();
+    });
+
     // Ngôn ngữ giao diện
     let (w, c, t) = (ui.as_weak(), config.clone(), tx.clone());
     ui.on_set_language(move |lang| {
@@ -86,6 +104,8 @@ pub fn wire(ui: &AppWindow, tx: Sender<Cmd>, config: SharedConfig) {
         }
         crate::i18n::apply(&lang);
         if let Some(ui) = w.upgrade() {
+            // Chữ do Rust tạo (trạng thái nhà cung cấp AI…) dựng lại theo ngôn ngữ mới.
+            crate::ai_page::refresh(&ui, &c);
             ui.set_language(lang);
         }
         // Vẽ lại các chuỗi tạo trong Rust (trạng thái, dòng phụ…) theo ngôn ngữ mới.

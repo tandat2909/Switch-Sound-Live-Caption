@@ -39,6 +39,8 @@ pub type EventSink = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 enum Control {
     SetModel(String),
     SetTranslate(Option<String>),
+    /// Thu từ luồng khác (cùng nguồn, VD: tab trình duyệt chuyển bài tạo luồng mới).
+    SetStream(u32),
     Stop,
 }
 
@@ -58,7 +60,7 @@ impl Session {
         let tr = transcript.clone();
         let handle = std::thread::Builder::new()
             .name(format!("caption-{stream}"))
-            .spawn(move || Worker { stream, model, translate_to, sink, transcript: tr, ctl: rx }.run())
+            .spawn(move || Worker { stream, model, translate_to, sink, transcript: tr, ctl: rx, pending_model: None }.run())
             .expect("tạo luồng phụ đề");
         Session { ctl, handle: Some(handle), transcript }
     }
@@ -78,6 +80,11 @@ impl Session {
     pub fn clear(&self) {
         self.transcript.lock().unwrap().lines.clear();
     }
+
+    /// Chuyển sang thu luồng `stream` (giữ nguyên bản ghi và model).
+    pub fn set_stream(&self, stream: u32) {
+        let _ = self.ctl.send(Control::SetStream(stream));
+    }
 }
 
 impl Drop for Session {
@@ -91,6 +98,8 @@ impl Drop for Session {
 }
 
 struct Worker {
+    /// Đổi model nhận được lúc đang chờ nguồn: nạp khi thu lại.
+    pending_model: Option<String>,
     stream: u32,
     model: String,
     translate_to: Option<String>,
@@ -147,9 +156,15 @@ impl Worker {
     fn run(mut self) {
         let (atx, arx) = mpsc::channel::<CaptureEvent>();
         // Thu âm trước: âm thanh trong lúc tải/nạp model được giữ lại, không mất.
-        let Some((monitor, device)) = locate(self.stream) else {
-            self.status(Status::SourceGone);
-            return self.idle();
+        let (monitor, device) = match locate(self.stream) {
+            Some(l) => l,
+            None => {
+                self.status(Status::SourceGone);
+                match self.wait_source() {
+                    Some(l) => l,
+                    None => return,
+                }
+            }
         };
         let mut capture = Some(Capture::start(self.stream, monitor, atx.clone()));
         let capture_started = std::time::SystemTime::now();
@@ -168,7 +183,11 @@ impl Worker {
         self.status(Status::Listening { device });
 
         loop {
-            match self.ctl.try_recv() {
+            let ctl = match self.pending_model.take() {
+                Some(m) => Ok(Control::SetModel(m)),
+                None => self.ctl.try_recv(),
+            };
+            match ctl {
                 Ok(Control::Stop) | Err(mpsc::TryRecvError::Disconnected) => return,
                 Ok(Control::SetTranslate(t)) => self.translate_to = t,
                 Ok(Control::SetModel(m)) if m != self.model => {
@@ -191,6 +210,25 @@ impl Worker {
                     }
                 }
                 Ok(Control::SetModel(_)) => {}
+                Ok(Control::SetStream(st)) if st != self.stream => {
+                    if let Some(ev) = tr.flush() {
+                        self.on_asr(ev);
+                    }
+                    drop(capture.take());
+                    self.stream = st;
+                    let loc = match locate(st) {
+                        Some(l) => Some(l),
+                        None => {
+                            self.status(Status::SourceGone);
+                            self.wait_source()
+                        }
+                    };
+                    let Some((monitor, device)) = loc else { return };
+                    capture = Some(Capture::start(self.stream, monitor, atx.clone()));
+                    tr.rebase_now();
+                    self.status(Status::Listening { device });
+                }
+                Ok(Control::SetStream(_)) => {}
                 Err(mpsc::TryRecvError::Empty) => {}
             }
 
@@ -215,7 +253,11 @@ impl Worker {
                         None => {
                             self.emit(SessionEvent::Partial(String::new()));
                             self.status(if reason == SOURCE_GONE { Status::SourceGone } else { Status::Error(reason) });
-                            return self.idle();
+                            // Chờ nguồn quay lại (luồng mới của cùng tab), phụ đề cũ vẫn giữ.
+                            let Some((monitor, device)) = self.wait_source() else { return };
+                            capture = Some(Capture::start(self.stream, monitor, atx.clone()));
+                            tr.rebase_now();
+                            self.status(Status::Listening { device });
                         }
                     }
                 }
@@ -225,6 +267,24 @@ impl Worker {
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+
+    /// Nguồn đã dừng: giữ bản ghi, chờ luồng mới (`SetStream`) hoặc lệnh dừng.
+    /// Trả về thiết bị của luồng mới, `None` nếu phải dừng.
+    fn wait_source(&mut self) -> Option<(String, String)> {
+        loop {
+            match self.ctl.recv() {
+                Ok(Control::Stop) | Err(_) => return None,
+                Ok(Control::SetTranslate(t)) => self.translate_to = t,
+                Ok(Control::SetModel(m)) => self.pending_model = Some(m),
+                Ok(Control::SetStream(st)) => {
+                    self.stream = st;
+                    if let Some(l) = locate(st) {
+                        return Some(l);
+                    }
+                }
             }
         }
     }
