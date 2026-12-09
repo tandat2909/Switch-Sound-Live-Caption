@@ -129,6 +129,28 @@ if ($missing.Count -gt 0) {
 # 2. Build
 # ---------------------------------------------------------------------------
 $version = (Select-String -Path 'Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+# CMake dùng Ninja thay MSBuild (trừ khi đã đặt CMAKE_GENERATOR): MSBuild tạo thư mục .tlog lồng rất sâu
+# (whisper.cpp + Vulkan: ...\vulkan-shaders-gen-build\CMakeFiles\CMakeScratch\TryCompile-x\x.dir\Debug\x.tlog),
+# vượt giới hạn 260 ký tự của Windows kể cả khi thư mục build đã ngắn. Ninja đi kèm Visual Studio Build Tools.
+if (-not $env:CMAKE_GENERATOR) {
+    $ninja = Find-Command 'ninja'
+    if (-not $ninja) {
+        $bundled = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
+        if (Test-Path $bundled) { $env:Path = (Split-Path $bundled) + ';' + $env:Path; $ninja = $bundled }
+    }
+    $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+    if ($ninja -and (Test-Path $vcvars)) {
+        # Ninja không tự tìm MSVC như MSBuild: nạp môi trường của vcvars64 (cl, link, INCLUDE, LIB) vào phiên này.
+        cmd /c "`"$vcvars`" >nul 2>&1 && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($matches[1])" -Value $matches[2] }
+        }
+        $env:CMAKE_GENERATOR = 'Ninja'
+        Write-Host "  CMake       : Ninja ($ninja)"
+    } else {
+        Write-Host '  CMake       : MSBuild (không tìm thấy Ninja; nếu lỗi "exceeds the OS max path limit" thì cài Ninja)'
+    }
+}
+
 # Thư mục build NGẮN ở gốc ổ đĩa (VD D:\sst): whisper.cpp (CMake + MSBuild, backend Vulkan) tạo thư mục
 # lồng rất sâu, đặt dưới <dự án>\target thì vượt giới hạn 260 ký tự của Windows và MSBuild báo
 # "exceeds the OS max path limit". Đặt CARGO_TARGET_DIR nếu muốn chỗ khác (càng ngắn càng tốt).
