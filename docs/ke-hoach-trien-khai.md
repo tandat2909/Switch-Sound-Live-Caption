@@ -3,7 +3,8 @@
 > Cập nhật: 2026-12-09 · Trạng thái: **đã viết code đủ các giai đoạn** (PR #1–#23 trên GitHub).
 > - **Linux**: đã build và chạy thử.
 > - **macOS** (mục 6): **đã build và chạy trên máy Mac thật** (Apple Silicon, macOS 26): `.app` + `.dmg`, giao diện,
->   chuyển ứng dụng ra 1 / 2 thiết bị, phụ đề, âm lượng từng ứng dụng. Chưa build bản universal / Intel.
+>   chuyển ứng dụng ra 1 / 2 thiết bị, phụ đề, âm lượng từng ứng dụng. Bản universal (arm64 + x86_64) build được;
+>   chưa chạy thử trên máy Mac Intel.
 > - **Windows** (mục 1.5): code Rust của dự án **biên dịch được trên máy Windows thật** (nhánh `fix/windows-build`);
 >   **chưa ra đủ 4 file `.exe`, chưa chạy thử**.
 
@@ -282,7 +283,7 @@ Bật: Cài đặt > AI API > kết nối OpenAI > "Dùng AI cho" > "Nhận dạ
 | 3 | AI nhận dạng giọng nói: theo câu, rồi realtime — **xong**: theo câu (VAD + `/audio/transcriptions`, PR #6); realtime qua WebSocket cho **OpenAI Realtime** (`crates/ai/src/realtime.rs`, engine `ApiRealtime` / model ảo `ai-realtime`, mục 2.5). *Chưa thử với OpenAI thật* (chỉ test với máy chủ giả); Gemini Live **chưa làm** | 1 tuần |
 | 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` — **xong** (PR #6) | 1 tuần |
 | 4 | **Windows**: backend WASAPI, process loopback, SMTC, trình cài đặt (NSIS) — **đã viết code** (PR #8); phát ra nhiều thiết bị (thu lại + phát lại, đỗ bản gốc vào VB-Cable nếu có) — **đã viết code** (nhánh `feat/windows-multidevice`); *chờ kiểm tra trên máy Windows (mục 1.5)* | 1,5–2 tuần |
-| 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký ad-hoc — **đã build và chạy trên máy Mac thật** (PR #10, #20–#23; mục 6.0); còn bản universal / Intel | 2 tuần |
+| 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký ad-hoc — **đã build và chạy trên máy Mac thật** (PR #10, #20–#23; mục 6.0), bản universal build được; chưa chạy thử trên Mac Intel | 2 tuần |
 
 Lý do sắp xếp:
 
@@ -317,6 +318,7 @@ Lý do sắp xếp:
 | Hạng mục | Kết quả |
 |---|---|
 | `./build-macos.sh --arch arm64` | Qua, không cảnh báo: `Switch Sound.app` + `.dmg` 25 MB, ký ad-hoc hợp lệ. Lần đầu lỗi link `___isPlatformVersionAtLeast` (ggml-metal) → thêm `libclang_rt.osx` trong `crates/whisper-engine/build.rs` (PR #20) |
+| `./build-macos.sh` (universal) | Qua (cần Rosetta 2; phần x86_64 mất khoảng 8 phút): `.dmg` 55 MB, `lipo` báo `x86_64 arm64`, chữ ký hợp lệ; app universal chạy được trên máy Apple Silicon |
 | Unit test trên Mac | 110 test qua (`ai` 40, `core` 42, `caption` 14, `app` 14) |
 | Giao diện | Cửa sổ chính, icon thanh menu, popup khay, các trang và tab Cài đặt hiển thị đúng; Bộ xử lý báo "Apple · Metal" |
 | Thiết bị | `list` đúng thiết bị thật (HDMI + loa máy); đổi thiết bị mặc định bằng CLI |
@@ -325,7 +327,8 @@ Lý do sắp xếp:
 | Âm lượng / tắt tiếng từng ứng dụng | Thêm mới (PR #23, `docs/ke-hoach-am-luong-macos.md`): người dùng thử trực tiếp và xác nhận dùng được |
 | Thanh âm lượng thiết bị HDMI | Làm mờ (thiết bị không có điều khiển âm lượng) |
 
-Chưa làm / chưa thử: bản universal và Mac Intel; nhớ âm lượng từng ứng dụng qua các lần mở; `list` từ tiến trình khác
+Chưa làm / chưa thử: chạy trên máy Mac Intel; nhớ âm lượng từng ứng dụng qua các lần mở (đã viết code, PR #25, chưa thử
+trên máy Mac); `list` từ tiến trình khác
 không thấy route do `move` đang giữ; Chrome gộp mọi tab thành một luồng (giới hạn của process tap theo tiến trình).
 
 ### 6.1 Đã làm
