@@ -130,7 +130,10 @@ pub fn toggle(x: i32, y: i32) {
 
         // Bấm ra ngoài (mất focus) thì tự đóng.
         win.on_winit_window_event(|w, ev| {
-            if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
+            // Không ghi sự kiện di chuột / vẽ lại: chúng làm ngập log gỡ lỗi.
+            if std::env::var_os("SWITCH_SOUND_DEBUG").is_some()
+                && !matches!(ev, WindowEvent::CursorMoved { .. } | WindowEvent::RedrawRequested | WindowEvent::Moved(_))
+            {
                 eprintln!("popup event: {ev:?}");
             }
             match ev {

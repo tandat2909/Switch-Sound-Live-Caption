@@ -187,12 +187,6 @@ msgstr "Connecting..."
 msgid "Tự động"
 msgstr "Auto"
 
-msgid "Tự về loa máy: bật"
-msgstr "Speaker fallback: on"
-
-msgid "Tự về loa máy: tắt"
-msgstr "Speaker fallback: off"
-
 msgid "Logo Switch Sound"
 msgstr "Switch Sound logo"
 

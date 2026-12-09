@@ -91,9 +91,12 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Đóng cửa sổ = ẩn xuống khay; thoát hẳn bằng menu "Thoát" trên icon khay.
     ui.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
-    // Kiểm thử: mở thẳng một trang (0 Ứng dụng, 1 Thiết bị, 2 Quy tắc, 3 Mô hình AI).
+    // Kiểm thử: mở thẳng một trang (0 Ứng dụng, 1 Thiết bị, 2 Quy tắc, 3 Cài đặt, 4 Lịch sử).
     if let Some(p) = std::env::var("SWITCH_SOUND_PAGE").ok().and_then(|v| v.parse().ok()) {
         ui.set_page(p);
+        if p == history_page::PAGE {
+            history_page::refresh();
+        }
     }
     if let Some(t) = std::env::var("SWITCH_SOUND_SETTINGS_TAB").ok().and_then(|v| v.parse().ok()) {
         ui.set_settings_tab(t);
