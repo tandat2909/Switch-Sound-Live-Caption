@@ -17,6 +17,8 @@ pub enum AiError {
     Unsupported,
     /// Người dùng huỷ hoặc hết thời gian chờ (VD: kết nối OAuth).
     Cancelled,
+    /// Model từ chối trả lời yêu cầu này (`stop_reason: refusal`).
+    Refused,
 }
 
 impl AiError {
@@ -45,6 +47,7 @@ impl fmt::Display for AiError {
             AiError::MissingKey => t!("Chưa nhập API key"),
             AiError::Unsupported => t!("Nhà cung cấp này không hỗ trợ tính năng này"),
             AiError::Cancelled => t!("Đã huỷ hoặc hết thời gian chờ"),
+            AiError::Refused => t!("AI từ chối trả lời yêu cầu này. Thử viết lại yêu cầu."),
         };
         f.write_str(&s)
     }

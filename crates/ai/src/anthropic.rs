@@ -85,6 +85,69 @@ pub fn chat(ep: &Endpoint, req: &ChatRequest, on_token: Option<OnToken<'_>>) -> 
     }
 }
 
+/// Kết quả một lượt gửi có thread / bộ đệm (dùng trong `session`).
+pub(crate) struct Reply {
+    pub text: String,
+    pub id: String,
+    pub stop_reason: String,
+}
+
+/// Beta Message Threads: server giữ cuộc hội thoại một thời gian ngắn, lượt sau chỉ gửi tin mới.
+pub(crate) const THREADS_BETA: &str = "message-threads-2026-08-12";
+
+/// Gửi không streaming, luôn bật bộ đệm tự động (`cache_control` cấp cao nhất: phần đầu hội thoại
+/// đã gửi được đọc lại từ bộ đệm, giá rẻ hơn nhiều). `thread`: `{"type":"create"}` hoặc
+/// `{"type":"continue","previous_message_id":…}`; lượt continue không được gửi `system`.
+pub(crate) fn send(
+    ep: &Endpoint,
+    system: Option<&str>,
+    messages: &[crate::Message],
+    max_tokens: u32,
+    thread: Option<Value>,
+) -> Result<Reply, AiError> {
+    let msgs: Vec<Value> = messages
+        .iter()
+        .map(|m| {
+            let role = match m.role {
+                Role::User => "user",
+                Role::Assistant => "assistant",
+            };
+            json!({"role": role, "content": m.content})
+        })
+        .collect();
+    let mut b = json!({
+        "model": ep.model,
+        "max_tokens": max_tokens,
+        "messages": msgs,
+        "cache_control": {"type": "ephemeral"},
+    });
+    if let Some(s) = system.filter(|s| !s.is_empty()) {
+        b["system"] = json!(s);
+    }
+    let mut req = auth(agent(ep).post(&url(&ep.base_url, "messages")), ep)?;
+    if let Some(t) = thread {
+        b["thread"] = t;
+        req = req.set("anthropic-beta", THREADS_BETA);
+    }
+    let v = read_json(req.send_json(b)?)?;
+    let text: String = v["content"]
+        .as_array()
+        .map(|a| a.iter().filter(|c| c["type"] == "text").filter_map(|c| c["text"].as_str()).collect())
+        .unwrap_or_default();
+    Ok(Reply {
+        text,
+        id: v["id"].as_str().unwrap_or_default().to_string(),
+        stop_reason: v["stop_reason"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
+/// `error.details.error_code` trong body lỗi của API (VD "thread_not_found").
+pub(crate) fn error_code(e: &AiError) -> Option<String> {
+    let AiError::Http { body, .. } = e else { return None };
+    let v: Value = serde_json::from_str(body).ok()?;
+    v["error"]["details"]["error_code"].as_str().map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

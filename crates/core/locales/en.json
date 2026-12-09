@@ -8,6 +8,7 @@
   "Chưa nhập API key": "No API key entered",
   "Nhà cung cấp này không hỗ trợ tính năng này": "This provider does not support this feature",
   "Đã huỷ hoặc hết thời gian chờ": "Cancelled or timed out",
+  "AI từ chối trả lời yêu cầu này. Thử viết lại yêu cầu.": "The AI declined this request. Try rewording it.",
   "Dùng để dịch, tóm tắt và nhận dạng giọng nói trong ứng dụng.": "Used for translation, summaries and speech recognition in the app.",
   "Dùng để nhận dạng giọng nói trong ứng dụng.": "Used for speech recognition in the app.",
   "Dùng để dịch và tóm tắt nội dung trong ứng dụng.": "Used to translate and summarize content in the app.",
