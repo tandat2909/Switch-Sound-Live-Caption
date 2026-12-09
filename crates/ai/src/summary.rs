@@ -201,14 +201,23 @@ two or three short paragraphs, and a sign-off. Plain paragraphs, no headings.",
     }
 }
 
-/// Tóm tắt phụ đề thành Markdown theo kiểu `preset`. `user_request`: yêu cầu riêng (có thể trống).
-/// Phiên dài: ghi chú từng đoạn trước rồi viết kết quả trên các ghi chú (map-reduce).
-pub fn summarize_markdown(ep: &Endpoint, lines: &[Line], preset: Preset, user_request: &str, answer_lang: &str) -> Result<String, AiError> {
-    if lines.is_empty() {
-        return Ok(String::new());
+/// Ghi chú dài của phụ đề (phiên dài) hoặc chính phụ đề: phần "tài liệu" AI đọc.
+/// `cache`: (dấu vân tay phụ đề, kết quả) lần trước — phụ đề không đổi thì không gọi AI lại.
+pub fn material(ep: &Endpoint, lines: &[Line], cache: &mut Option<(u64, String)>) -> Result<String, AiError> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for l in lines {
+        l.time.hash(&mut h);
+        l.text.hash(&mut h);
+    }
+    let key = h.finish();
+    if let Some((k, m)) = cache.as_ref() {
+        if *k == key {
+            return Ok(m.clone());
+        }
     }
     let parts = chunks(lines);
-    let material = if parts.len() == 1 {
+    let m = if parts.len() <= 1 {
         transcript_text(lines)
     } else {
         let mut notes = Vec::new();
@@ -228,23 +237,72 @@ names, numbers, tasks, deadlines and decisions. No introduction."
         }
         format!("(Notes made from {} parts of a long transcript)\n{}", parts.len(), notes.join("\n"))
     };
-    let system = format!(
-        "You work on transcripts of live captions (speech recognised automatically, may contain errors). {} \
-Write in {answer_lang}. Use only Markdown: `## ` headings, paragraphs, `- ` bullets, `1. ` numbered items, `- [ ] ` to-dos. \
-No tables, no code blocks, no bold markers. Do not invent facts that are not in the transcript. No preamble.",
-        preset.instruction()
-    );
-    let mut user = String::new();
-    if !user_request.trim().is_empty() {
-        user.push_str("User request (follow it; it takes priority over the default format): ");
-        user.push_str(user_request.trim());
-        user.push_str("\n\n");
+    *cache = Some((key, m.clone()));
+    Ok(m)
+}
+
+/// Hướng dẫn hệ thống của cuộc trò chuyện tóm tắt (cố định, để thread / bộ đệm giữ được).
+pub fn chat_system(answer_lang: &str) -> String {
+    format!(
+        "You help the user work with a transcript of live captions (speech recognised automatically, may contain errors). \
+The first user message holds the transcript. Each user turn names an output format and may add a request; later turns can \
+refer to your earlier answers (rewrite, shorten, translate, continue). Write in {answer_lang} unless the user asks otherwise. \
+Use only Markdown: `## ` headings, paragraphs, `- ` bullets, `1. ` numbered items, `- [ ] ` to-dos. No tables, no code blocks, \
+no bold markers. Do not invent facts that are not in the transcript. No preamble. If the request cannot be done (for example \
+creating a file), say so briefly and offer the closest thing you can write."
+    )
+}
+
+/// Một lượt hỏi–đáp đã có trong cửa sổ.
+#[derive(Debug, Clone)]
+pub struct Turn {
+    pub preset: Preset,
+    pub request: String,
+    /// Câu trả lời đang hiện (đã gồm phần người dùng sửa / tick).
+    pub answer: String,
+}
+
+fn turn_text(preset: Preset, request: &str) -> String {
+    let req = request.trim();
+    if req.is_empty() {
+        format!("Format: {}", preset.instruction())
+    } else {
+        format!("Format: {}\nRequest: {req}", preset.instruction())
     }
-    user.push_str("Transcript:\n");
-    user.push_str(&material);
-    let req = ChatRequest { system: Some(system), messages: vec![Message::user(user)], temperature: Some(0.3), max_tokens: Some(2500), json: false };
-    let out = chat(ep, &req, None)?;
-    Ok(strip_fence(out.trim()).to_string())
+}
+
+/// Lịch sử tối đa (ký tự, không tính phụ đề) gửi kèm; quá thì bỏ các lượt cũ nhất.
+pub const HISTORY_CHARS: usize = 20_000;
+
+/// Dựng cuộc hội thoại: tin đầu chứa phụ đề + lượt đầu, sau đó các cặp hỏi–đáp, cuối là yêu cầu mới.
+/// Trả về các tin và số lượt cũ thực sự được giữ.
+pub fn chat_messages(material: &str, history: &[Turn], preset: Preset, request: &str) -> (Vec<Message>, usize) {
+    let mut keep = history.len();
+    let size = |t: &Turn| t.answer.len() + t.request.len() + 200;
+    let mut total: usize = history.iter().map(size).sum();
+    let mut start = 0;
+    while total > HISTORY_CHARS && start < history.len() {
+        total -= size(&history[start]);
+        start += 1;
+        keep -= 1;
+    }
+    let kept = &history[start..];
+    let mut msgs = Vec::new();
+    let head = format!("Transcript:\n{material}\n\n---\n");
+    let mut turns: Vec<(String, Option<&str>)> = kept.iter().map(|t| (turn_text(t.preset, &t.request), Some(t.answer.as_str()))).collect();
+    turns.push((turn_text(preset, request), None));
+    for (i, (q, a)) in turns.into_iter().enumerate() {
+        msgs.push(Message::user(if i == 0 { format!("{head}{q}") } else { q }));
+        if let Some(a) = a {
+            msgs.push(Message::assistant(a));
+        }
+    }
+    (msgs, keep)
+}
+
+/// Lấy Markdown sạch từ câu trả lời (bỏ khung ``` nếu có).
+pub fn clean_answer(s: &str) -> String {
+    strip_fence(s.trim()).to_string()
 }
 
 /// Bỏ khung ```markdown … ``` nếu model bọc kết quả.
@@ -440,6 +498,23 @@ mod tests {
         assert!(md.starts_with("# Họp tuần"));
         assert!(md.contains("- [ ] Gửi file — Bình · mai · [00:01:02]"));
         assert!(md.contains("## Quyết định\n\n- Chốt ngày"));
+    }
+
+    #[test]
+    fn chat_history_first_turn_holds_transcript_and_trims() {
+        let t = |a: &str| Turn { preset: Preset::Points, request: String::new(), answer: a.into() };
+        let (m, keep) = chat_messages("[00:00:01] xin chào", &[t("A1"), t("A2")], Preset::Email, "ngắn thôi");
+        assert_eq!(keep, 2);
+        assert_eq!(m.len(), 5);
+        assert!(m[0].content.starts_with("Transcript:\n[00:00:01] xin chào") && m[0].content.contains("Format:"));
+        assert_eq!(m[1].content, "A1");
+        assert!(m[4].content.contains("Request: ngắn thôi"));
+        // Lịch sử quá dài: bỏ lượt cũ, phụ đề vẫn ở tin đầu.
+        let big = "x".repeat(HISTORY_CHARS);
+        let (m, keep) = chat_messages("TR", &[t(&big), t("A2")], Preset::Auto, "");
+        assert_eq!(keep, 1);
+        assert!(m[0].content.starts_with("Transcript:\nTR"));
+        assert_eq!(m[1].content, "A2");
     }
 
     #[test]

@@ -844,6 +844,9 @@ msgstr "Open saved folder"
 msgid "Tóm tắt — {}"
 msgstr "Summary — {}"
 
+msgid "Trò chuyện mới"
+msgstr "New chat"
+
 msgid "Chưa có phụ đề"
 msgstr "No captions"
 
@@ -939,6 +942,9 @@ msgstr "Context: {} caption lines (edited)"
 
 msgid "Ngữ cảnh: {} câu phụ đề"
 msgstr "Context: {} caption lines"
+
+msgid " · nhớ {} lượt"
+msgstr " · remembers {} turns"
 
 msgid "Shift + Enter để xuống dòng"
 msgstr "Shift + Enter for new line"

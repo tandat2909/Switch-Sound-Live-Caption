@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use switch_sound_ai::summary::{self, Block, Preset};
+use switch_sound_ai::session::ChatSession;
+use switch_sound_ai::summary::{self, Block, Preset, Turn};
 use switch_sound_caption::transcript::clock;
 use switch_sound_core::i18n::{self, Lang};
 use switch_sound_core::t;
@@ -43,6 +44,10 @@ struct Open {
     cap_draft: Option<Vec<(Cap, usize)>>,
     /// Dòng đang hiện trong bảng (đã lọc) -> vị trí trong bản nháp / danh sách.
     cap_shown: Vec<usize>,
+    /// Phiên hội thoại với AI (thread Claude…); lấy ra khi đang gửi, trả lại khi xong.
+    session: Option<ChatSession>,
+    /// Ghi chú / phụ đề đã chuẩn bị (không làm lại khi phụ đề không đổi).
+    material: Option<(u64, String)>,
     _tick: slint::Timer,
 }
 
@@ -259,23 +264,41 @@ fn generate(stream: u32, idx: usize, preset: Preset, request: String, lines: Vec
     let (name, _) = crate::ai_page::model_info(&ep.model);
     let footer = t!("{} · từ phụ đề", if name.is_empty() { ep.model.clone() } else { name });
     let answer_lang = if i18n::lang() == Lang::En { "English" } else { "Vietnamese" };
-    with(stream, |o| {
+    // Lịch sử trước tin `idx`: các cặp (yêu cầu, câu trả lời đang hiện) đã xong, bỏ tin lỗi.
+    let prep = with(stream, |o| {
         render(o);
         bump_scroll(&o.window);
+        let mut turns = Vec::new();
+        let upto = idx.saturating_sub(1).min(o.msgs.len());
+        for w in o.msgs[..upto].windows(2) {
+            let (u, b) = (&w[0], &w[1]);
+            if u.user && !b.user && !b.loading && !b.error && !b.md.trim().is_empty() {
+                turns.push(Turn { preset: b.preset, request: u.text.clone(), answer: b.md.clone() });
+            }
+        }
+        (turns, o.session.take().unwrap_or_default(), o.material.take())
     });
+    let Some((turns, mut session, mut material)) = prep else { return };
     std::thread::spawn(move || {
-        let r = summary::summarize_markdown(&ep, &lines, preset, &request, answer_lang);
+        let system = summary::chat_system(answer_lang);
+        let r = summary::material(&ep, &lines, &mut material).and_then(|mat| {
+            let (msgs, kept) = summary::chat_messages(&mat, &turns, preset, &request);
+            session.send(&ep, &system, &msgs, 2500).map(|t| (summary::clean_answer(&t), kept))
+        });
         let _ = slint::invoke_from_event_loop(move || {
             with(stream, |o| {
+                o.session = Some(session);
+                o.material = material;
                 if let Some(m) = o.msgs.get_mut(idx) {
                     m.loading = false;
                     match r {
-                        Ok(md) => {
+                        Ok((md, kept)) => {
                             m.error = false;
                             m.text.clear();
                             m.orig = md.clone();
                             m.md = md;
                             m.footer = footer;
+                            o.window.set_mem_turns(kept as i32 + 1);
                         }
                         Err(e) => {
                             m.error = true;
@@ -339,6 +362,20 @@ pub fn open(stream: u32) {
         run(stream, Preset::from_id(&w.get_preset()), req);
     });
     window.on_run_preset(move |p| run(stream, Preset::from_id(&p), String::new()));
+    // Cuộc trò chuyện mới: xoá các tin, AI quên lịch sử (phụ đề vẫn giữ).
+    window.on_new_chat(move || {
+        with(stream, |o| {
+            if o.msgs.iter().any(|m| m.loading) {
+                return;
+            }
+            o.msgs.clear();
+            if let Some(s) = o.session.as_mut() {
+                s.reset();
+            }
+            o.window.set_mem_turns(0);
+            render(o);
+        });
+    });
     window.on_toggle_todo(move |i, line| {
         with(stream, |o| {
             if let Some(m) = o.msgs.get_mut(i as usize) {
@@ -543,7 +580,16 @@ pub fn open(stream: u32) {
         });
     });
     let _ = window.show();
-    let mut o = Open { window, msgs: Vec::new(), caps: None, cap_draft: None, cap_shown: Vec::new(), _tick: tick };
+    let mut o = Open {
+        window,
+        msgs: Vec::new(),
+        caps: None,
+        cap_draft: None,
+        cap_shown: Vec::new(),
+        session: Some(ChatSession::new()),
+        material: None,
+        _tick: tick,
+    };
     render(&o);
     render_caps(stream, &mut o);
     WINDOWS.with(|m| m.borrow_mut().insert(stream, o));

@@ -21,6 +21,7 @@ pub mod summary;
 mod openai;
 mod provider;
 pub mod realtime;
+pub mod session;
 pub mod translate;
 
 pub use error::AiError;

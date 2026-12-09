@@ -5869,6 +5869,7 @@ export component SummaryWindow inherits Window {
     in-out property <string> preset: "auto";
     in-out property <string> prompt;
     in property <int> scroll-tick;              // Rust tăng khi có tin mới -> cuộn xuống cuối
+    in property <int> mem-turns;                // số lượt hỏi–đáp AI đang nhớ trong cuộc trò chuyện
     // Bảng phụ đề gốc
     in-out property <bool> caps-open;
     in property <[CapLine]> cap-lines;
@@ -5882,6 +5883,7 @@ export component SummaryWindow inherits Window {
 
     callback send();
     callback run-preset(string);
+    callback new-chat();
     callback toggle-todo(int, int);             // tin, dòng Markdown
     callback msg-edit(int);
     callback msg-view(int);                     // về Xem (lưu bản đang sửa)
@@ -5963,6 +5965,15 @@ export component SummaryWindow inherits Window {
                             horizontal-stretch: 1;
                         }
                     }
+                }
+                if root.msgs.length > 0: GhostButton {
+                    y: (parent.height - self.height) / 2;
+                    height: 34px;
+                    bordered: true;
+                    fg: #C3C9D5;
+                    icon: @image-url("icons/plus.svg");
+                    label: @tr("Trò chuyện mới");
+                    clicked => { root.new-chat(); }
                 }
                 Rectangle {
                     y: (parent.height - self.height) / 2;
@@ -6581,9 +6592,10 @@ export component SummaryWindow inherits Window {
                                         fill: transparent;
                                     }
                                     Text {
-                                        text: root.no-caps ? @tr("Ngữ cảnh: chưa có phụ đề")
+                                        text: (root.no-caps ? @tr("Ngữ cảnh: chưa có phụ đề")
                                             : root.caps-edited ? @tr("Ngữ cảnh: {} câu phụ đề (đã sửa)", root.cap-count)
-                                            : @tr("Ngữ cảnh: {} câu phụ đề", root.cap-count);
+                                            : @tr("Ngữ cảnh: {} câu phụ đề", root.cap-count))
+                                            + (root.mem-turns > 0 ? @tr(" · nhớ {} lượt", root.mem-turns) : "");
                                         color: ctxa.has-hover ? #E8EAF0 : #9AA3B2;
                                         font-size: 12px;
                                         font-weight: 500;
