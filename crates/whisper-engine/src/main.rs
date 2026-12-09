@@ -5,6 +5,7 @@
 //! Đầu ra (stdout): mỗi dòng một JSON
 //!   {"t":"ready","gpu":true}
 //!   {"t":"speaking","on":true}
+//!   {"t":"partial","text":"..."}   (câu đang nói dở, còn thay đổi; bản chốt là "final")
 //!   {"t":"final","text":"...","lang":"vi","start":1.23,"end":4.56}   (giây tính từ mẫu đầu tiên)
 //!   {"t":"error","msg":"..."}
 //!
@@ -16,7 +17,7 @@
 
 use std::io::{Read, Write};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use switch_sound_core::{i18n, t};
@@ -30,6 +31,12 @@ const SR: usize = 16_000;
 const MAX_UTTERANCE: usize = SR * 15;
 /// Cần chừng này im lặng sau câu mới coi là hết câu.
 const END_SILENCE: f32 = 0.6;
+/// Phụ đề tạm: Whisper không streaming được như Zipformer, nên khi đang nói cứ khoảng chừng này lại
+/// nhận dạng phần câu đang dở và gửi "partial". Máy chậm (CPU, model lớn) thì tự giãn nhịp ra
+/// (gấp đôi thời gian một lần nhận dạng) để không dồn âm thanh chưa xử lý.
+const PARTIAL_EVERY: Duration = Duration::from_millis(1000);
+/// Câu dở ngắn hơn chừng này thì chưa đáng nhận dạng tạm.
+const PARTIAL_MIN: usize = SR * 3 / 4;
 
 fn emit(v: serde_json::Value) {
     let mut out = std::io::stdout().lock();
@@ -174,9 +181,10 @@ fn main() {
     let mut since_check = 0usize;
     let mut eof = false;
 
-    let recognize = |state: &mut whisper_rs::WhisperState, audio: &[f32], start: usize| {
+    // Nhận dạng một đoạn: (chữ, ngôn ngữ); rỗng / lỗi thì None.
+    let transcribe = |state: &mut whisper_rs::WhisperState, audio: &[f32]| -> Option<(String, String)> {
         if audio.len() < SR / 4 {
-            return;
+            return None;
         }
         let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         p.set_language(Some(&a.lang));
@@ -187,26 +195,32 @@ fn main() {
         p.set_print_realtime(false);
         p.set_print_timestamps(false);
         p.set_print_special(false);
-        if state.full(p, audio).is_err() {
-            return;
-        }
+        state.full(p, audio).ok()?;
         let text: Vec<String> =
             (0..state.full_n_segments()).filter_map(|i| state.get_segment(i)).map(|s| s.to_string()).collect();
         let text = clean(&text.join(" "));
         if text.is_empty() {
-            return;
+            return None;
         }
         let lang = if a.lang == "auto" {
             whisper_rs::get_lang_str(state.full_lang_id_from_state()).unwrap_or("").to_string()
         } else {
             a.lang.clone()
         };
-        emit(json!({
-            "t": "final", "text": text, "lang": lang,
-            "start": start as f64 / SR as f64,
-            "end": (start + audio.len()) as f64 / SR as f64,
-        }));
+        Some((text, lang))
     };
+    let recognize = |state: &mut whisper_rs::WhisperState, audio: &[f32], start: usize| {
+        if let Some((text, lang)) = transcribe(state, audio) {
+            emit(json!({
+                "t": "final", "text": text, "lang": lang,
+                "start": start as f64 / SR as f64,
+                "end": (start + audio.len()) as f64 / SR as f64,
+            }));
+        }
+    };
+    // Lần nhận dạng tạm gần nhất và nhịp hiện tại (giãn ra nếu máy chậm).
+    let mut last_partial = Instant::now();
+    let mut partial_every = PARTIAL_EVERY;
 
     while !eof {
         match rx.recv_timeout(Duration::from_millis(200)) {
@@ -234,6 +248,8 @@ fn main() {
         eprintln!("vad: buf={:.1}s segs={} eof={eof}", buf.len() as f32 / SR as f32, segs.num_segments());
         let n = segs.num_segments();
         let (mut cut_to, mut last_end) = (0usize, 0usize);
+        // Đầu câu đang nói dở (đoạn VAD đầu tiên chưa chốt), cho phụ đề tạm.
+        let mut pending: Option<usize> = None;
         let buf_secs = buf.len() as f32 / SR as f32;
         for i in 0..n {
             let (Some(t0), Some(t1)) = (segs.get_segment_start_timestamp(i), segs.get_segment_end_timestamp(i)) else {
@@ -245,6 +261,8 @@ fn main() {
             if buf_secs - t1 / 100.0 >= END_SILENCE || eof {
                 recognize(&mut state, &buf[s0..s1], buf_origin + s0);
                 cut_to = s1;
+            } else {
+                pending.get_or_insert(s0);
             }
         }
         let now_speaking = n > 0 && cut_to < last_end;
@@ -259,6 +277,16 @@ fn main() {
             // Nói liền quá dài: nhận dạng luôn phần đang có.
             recognize(&mut state, &buf[cut_to..], buf_origin + cut_to);
             cut_to = buf.len();
+        } else if let Some(p0) = pending.filter(|_| now_speaking && !eof) {
+            // Phụ đề tạm cho câu đang nói dở (từ đầu câu tới mẫu mới nhất).
+            if buf.len() - p0 >= PARTIAL_MIN && last_partial.elapsed() >= partial_every {
+                let t = Instant::now();
+                if let Some((text, _)) = transcribe(&mut state, &buf[p0..]) {
+                    emit(json!({"t": "partial", "text": text}));
+                }
+                partial_every = PARTIAL_EVERY.max(t.elapsed() * 2);
+                last_partial = Instant::now();
+            }
         }
         buf.drain(..cut_to);
         buf_origin += cut_to;

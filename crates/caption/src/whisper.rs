@@ -55,6 +55,8 @@ pub fn list_gpus() -> Vec<WhisperGpu> {
 enum Msg {
     Ready,
     Speaking(bool),
+    /// Câu đang nói dở (tiến trình nhận dạng lại phần câu dở mỗi khoảng 1 s).
+    Partial(String),
     Final { text: String, lang: String, start: f64, end: f64 },
     Error(String),
 }
@@ -74,6 +76,7 @@ fn parse(line: &str) -> Option<Msg> {
     Some(match v["t"].as_str()? {
         "ready" => Msg::Ready,
         "speaking" => Msg::Speaking(v["on"].as_bool().unwrap_or(false)),
+        "partial" => Msg::Partial(v["text"].as_str()?.to_string()),
         "final" => Msg::Final {
             text: v["text"].as_str()?.to_string(),
             lang: v["lang"].as_str().unwrap_or_default().to_string(),
@@ -158,6 +161,7 @@ impl WhisperEngine {
         msgs.into_iter()
             .filter_map(|m| match m {
                 Msg::Speaking(on) => Some(AsrEvent::Partial(if on { "…".into() } else { String::new() })),
+                Msg::Partial(text) => Some(AsrEvent::Partial(format!("{text} …"))),
                 Msg::Final { text, lang, start, end } => Some(AsrEvent::Final {
                     text,
                     lang: (!lang.is_empty()).then_some(lang),
