@@ -41,6 +41,9 @@ pub struct Endpoint {
     pub api_version: Option<String>,
     /// Thời gian chờ tối đa cho một yêu cầu (giây). 0 = mặc định 120 s.
     pub timeout_secs: u64,
+    /// Nhận dạng giọng nói qua `/chat/completions` với `input_audio` (model nghe được trên llama.cpp…)
+    /// thay vì `/audio/transcriptions`. Xem [`Caps::stt_chat`](crate::Caps::stt_chat).
+    pub stt_chat: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,9 +128,10 @@ fn send_chat(ep: &Endpoint, req: &ChatRequest, on_token: Option<OnToken<'_>>) ->
 }
 
 /// Nhận dạng giọng nói một đoạn âm thanh (f32 mono). Chỉ adapter OpenAI-compatible hỗ trợ
-/// (`/audio/transcriptions`: OpenAI, Groq…).
+/// (`/audio/transcriptions`: OpenAI, Groq…; hoặc `/chat/completions` + `input_audio` khi `ep.stt_chat`).
 pub fn transcribe(ep: &Endpoint, samples: &[f32], sample_rate: u32, lang: Option<&str>) -> Result<String, AiError> {
     match ep.adapter {
+        Adapter::OpenAi if ep.stt_chat => openai::transcribe_chat(ep, samples, sample_rate, lang),
         Adapter::OpenAi => openai::transcribe(ep, samples, sample_rate, lang),
         _ => Err(AiError::Unsupported),
     }

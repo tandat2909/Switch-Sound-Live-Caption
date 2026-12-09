@@ -42,6 +42,9 @@ pub struct Caps {
     pub stt_file: bool,
     /// Nhận dạng giọng nói realtime qua WebSocket (OpenAI Realtime API).
     pub stt_realtime: bool,
+    /// `stt_file` làm bằng model nghe được âm thanh qua `/chat/completions` (`input_audio`: Gemma 3n / 4,
+    /// Qwen2.5-Omni… trên llama.cpp server) thay vì `/audio/transcriptions`.
+    pub stt_chat: bool,
     /// Lấy được danh sách model.
     pub models_list: bool,
     /// Đăng nhập một chạm (OAuth) để lấy key.
@@ -70,7 +73,17 @@ pub struct ProviderInfo {
     pub needs_key: bool,
 }
 
-const CHAT: Caps = Caps { chat: true, stream: true, stt_file: false, stt_realtime: false, models_list: true, oauth: false, local: false, json: true };
+const CHAT: Caps = Caps {
+    chat: true,
+    stream: true,
+    stt_file: false,
+    stt_realtime: false,
+    stt_chat: false,
+    models_list: true,
+    oauth: false,
+    local: false,
+    json: true,
+};
 
 /// Các nhà cung cấp có sẵn. Thứ tự là thứ tự hiển thị.
 pub fn catalog() -> Vec<ProviderInfo> {
@@ -202,7 +215,8 @@ pub fn catalog() -> Vec<ProviderInfo> {
             adapter: Adapter::OpenAi,
             base_url: "http://127.0.0.1:8080/v1",
             key_url: None,
-            caps: Caps { local: true, json: false, ..CHAT },
+            // Nhận dạng giọng nói khi server nạp model nghe được (llama-server -m ... --mmproj ...).
+            caps: Caps { local: true, json: false, stt_file: true, stt_chat: true, ..CHAT },
             logo: "llamacpp.svg",
             default_model: "",
             needs_key: false,

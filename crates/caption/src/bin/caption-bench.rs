@@ -119,6 +119,20 @@ fn main() {
                 switch_sound_caption::asr::set_compute(switch_sound_caption::asr::Compute { threads: 4, provider: dev, gpu_device: None });
             }
             let model = args.get(3).cloned().unwrap_or_else(|| "multi".into());
+            // STT_CHAT_URL=http://127.0.0.1:8080/v1 + model "ai-api": nhận dạng qua llama.cpp server
+            // (model nghe được, gửi âm thanh qua /chat/completions).
+            if let Ok(url) = std::env::var("STT_CHAT_URL") {
+                let endpoint = switch_sound_ai::Endpoint {
+                    adapter: switch_sound_ai::Adapter::OpenAi,
+                    base_url: url,
+                    stt_chat: true,
+                    ..Default::default()
+                };
+                switch_sound_caption::ai_bridge::set(switch_sound_caption::ai_bridge::Routes {
+                    stt: Some(switch_sound_caption::ai_bridge::Route { name: "llama.cpp".into(), endpoint }),
+                    ..Default::default()
+                });
+            }
             use switch_sound_core::AudioBackend;
             let mut be = switch_sound_core::Backend::connect("caption-bench").expect("kết nối");
             let streams = be.streams().unwrap();

@@ -144,6 +144,56 @@ pub fn transcribe(ep: &Endpoint, samples: &[f32], sample_rate: u32, lang: Option
     Ok(v["text"].as_str().unwrap_or_default().trim().to_string())
 }
 
+/// Tên ngôn ngữ cho câu lệnh nhận dạng (mã lạ thì giữ nguyên mã).
+fn lang_name(code: &str) -> &str {
+    match code {
+        "vi" => "Vietnamese",
+        "en" => "English",
+        "zh" => "Chinese",
+        "ja" => "Japanese",
+        "ko" => "Korean",
+        "fr" => "French",
+        "de" => "German",
+        "es" => "Spanish",
+        "ru" => "Russian",
+        "th" => "Thai",
+        "id" => "Indonesian",
+        other => other,
+    }
+}
+
+/// Nhận dạng bằng model nghe được âm thanh qua `/chat/completions` (`input_audio`, WAV base64):
+/// llama.cpp server với Gemma 3n / 4 (`--mmproj`), Qwen2.5-Omni…
+pub fn transcribe_chat(ep: &Endpoint, samples: &[f32], sample_rate: u32, lang: Option<&str>) -> Result<String, AiError> {
+    use base64::Engine as _;
+    let lang = lang.filter(|l| !l.is_empty() && *l != "auto");
+    let prompt = format!(
+        "Transcribe the speech in this audio verbatim{}. Keep the original language, add punctuation and \
+         capitalization. Output only the transcript, with no comments or translation. If there is no speech, \
+         output nothing.",
+        lang.map(|l| format!(" (the language is {})", lang_name(l))).unwrap_or_default()
+    );
+    let audio = base64::engine::general_purpose::STANDARD.encode(wav_bytes(samples, sample_rate));
+    let mut b = json!({
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": prompt},
+            {"type": "input_audio", "input_audio": {"data": audio, "format": "wav"}},
+        ]}],
+        "temperature": 0,
+        "stream": false,
+    });
+    if !ep.model.is_empty() {
+        b["model"] = json!(ep.model);
+    }
+    let resp = auth(agent(ep).post(&url(&ep.base_url, "chat/completions")), ep).send_json(b)?;
+    let v = read_json(resp)?;
+    let text = v["choices"][0]["message"]["content"]
+        .as_str()
+        .ok_or_else(|| AiError::Parse(v.to_string().chars().take(200).collect()))?;
+    // Model đôi khi bọc cả câu trong ngoặc kép.
+    Ok(text.trim().trim_matches(|c| c == '"' || c == '“' || c == '”').trim().to_string())
+}
+
 pub(crate) fn rand_u64() -> u64 {
     let mut b = [0u8; 8];
     let _ = getrandom::getrandom(&mut b);
@@ -208,6 +258,20 @@ mod tests {
         assert!(r.starts_with("POST /v1/audio/transcriptions"));
         assert!(r.contains("multipart/form-data; boundary="));
         assert!(r.contains("name=\"language\"\r\n\r\nvi") && r.contains("RIFF"));
+    }
+
+    #[test]
+    fn transcribe_via_chat() {
+        let m = serve(200, "application/json", r#"{"choices":[{"message":{"content":" \"Xin chào các bạn.\" "}}]}"#);
+        let e = Endpoint { stt_chat: true, ..ep(&m.base) };
+        let out = crate::transcribe(&e, &[0.0, 0.5, -0.5], 16000, Some("vi")).unwrap();
+        assert_eq!(out, "Xin chào các bạn.");
+        let r = m.request();
+        assert!(r.starts_with("POST /v1/chat/completions"));
+        assert!(r.contains(r#""type":"input_audio""#) && r.contains(r#""format":"wav""#));
+        assert!(r.contains("Vietnamese"));
+        // "UklGR" = "RIFF" sau base64: âm thanh gửi dạng WAV.
+        assert!(r.contains(r#""data":"UklGR"#));
     }
 
     #[test]

@@ -39,9 +39,13 @@ fn initial(name: &str) -> String {
 pub fn endpoint(cfg: &switch_sound_core::Config, id: &str, stt: bool, realtime: bool) -> Option<Endpoint> {
     let info = ai::by_id(id)?;
     let pc = cfg.ai.provider(id)?;
+    // Nhận dạng qua chat (llama.cpp + model nghe được): dùng chính model chat của server.
+    let stt_chat = stt && info.caps.stt_chat;
     let model = if stt {
         if !pc.stt_model.is_empty() {
             pc.stt_model.clone()
+        } else if stt_chat {
+            pc.model.clone()
         } else if realtime {
             ai::realtime::DEFAULT_MODEL.to_string()
         } else {
@@ -66,6 +70,7 @@ pub fn endpoint(cfg: &switch_sound_core::Config, id: &str, stt: bool, realtime: 
         extra_headers: headers,
         api_version: (!pc.api_version.is_empty()).then(|| pc.api_version.clone()),
         timeout_secs: 0,
+        stt_chat,
     })
 }
 
