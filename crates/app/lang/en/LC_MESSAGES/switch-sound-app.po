@@ -259,6 +259,9 @@ msgstr "Send all new audio to {}"
 msgid "Đặt {} làm mặc định"
 msgstr "Set {} as default"
 
+msgid "Thiết bị này không cho chỉnh âm lượng. Chỉnh trên chính thiết bị, hoặc chỉnh âm lượng từng ứng dụng."
+msgstr "This device has no volume control. Adjust it on the device itself, or set the volume per app."
+
 msgid "Chung"
 msgstr "General"
 

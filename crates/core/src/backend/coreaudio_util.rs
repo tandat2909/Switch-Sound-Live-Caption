@@ -127,6 +127,41 @@ impl ComboArgs {
     }
 }
 
+/// Mức âm lượng phần mềm của một ứng dụng (macOS: nhân hệ số trong bộ phát lại của process tap).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Level {
+    pub percent: u32,
+    pub muted: bool,
+}
+
+impl Default for Level {
+    fn default() -> Self {
+        Level { percent: 100, muted: false }
+    }
+}
+
+impl Level {
+    /// Mức mặc định (100%, không tắt tiếng): không cần đi qua tap.
+    pub fn is_default(&self) -> bool {
+        *self == Level::default()
+    }
+
+    /// Hệ số nhân vào mẫu: tắt tiếng = 0; phần trăm kẹp ở `max_percent`.
+    pub fn gain(&self, max_percent: u32) -> f32 {
+        if self.muted {
+            0.0
+        } else {
+            self.percent.min(max_percent) as f32 / 100.0
+        }
+    }
+}
+
+/// Ứng dụng có cần đi qua bộ điều phối (tap + phát lại) không: đích khác thiết bị nó tự chọn,
+/// hoặc âm lượng / tắt tiếng khác mặc định. Không cần thì phát thẳng (không trễ).
+pub fn needs_route(at_natural_device: bool, level: Level) -> bool {
+    !at_natural_device || !level.is_default()
+}
+
 /// Chép một buffer nguồn (interleaved, `in_ch` kênh) vào một buffer đích của thiết bị phát.
 ///
 /// - `dst` interleaved `out_ch` kênh; `ch_offset` là số kênh của các buffer đứng trước
@@ -144,6 +179,22 @@ pub fn write_buffer(
     dev_channels: usize,
     gain: f32,
 ) {
+    write_buffer_ramp(src, in_ch, dst, out_ch, ch_offset, dev_channels, gain, gain)
+}
+
+/// Như [`write_buffer`], hệ số âm lượng đổi đều từ `gain_from` (frame đầu) tới `gain_to` (hết buffer):
+/// kéo thanh âm lượng không gây tiếng "bụp". Hệ số > 1 thì mẫu được kẹp trong [-1, 1] để không vỡ tiếng.
+#[allow(clippy::too_many_arguments)]
+pub fn write_buffer_ramp(
+    src: &[f32],
+    in_ch: usize,
+    dst: &mut [f32],
+    out_ch: usize,
+    ch_offset: usize,
+    dev_channels: usize,
+    gain_from: f32,
+    gain_to: f32,
+) {
     if out_ch == 0 {
         return;
     }
@@ -152,7 +203,10 @@ pub fn write_buffer(
         return;
     }
     let frames = (src.len() / in_ch).min(dst.len() / out_ch);
+    let step = if frames > 0 { (gain_to - gain_from) / frames as f32 } else { 0.0 };
+    let clip = gain_from > 1.0 || gain_to > 1.0;
     for f in 0..frames {
+        let gain = gain_from + step * (f + 1) as f32;
         let s = &src[f * in_ch..(f + 1) * in_ch];
         let d = &mut dst[f * out_ch..(f + 1) * out_ch];
         for (c, out) in d.iter_mut().enumerate() {
@@ -164,7 +218,8 @@ pub fn write_buffer(
             } else {
                 0.0
             };
-            *out = v * gain;
+            let v = v * gain;
+            *out = if clip { v.clamp(-1.0, 1.0) } else { v };
         }
     }
     dst[frames * out_ch..].fill(0.0);
@@ -343,5 +398,37 @@ mod tests {
         let mut out = Vec::new();
         d.push(&[0.5; 100], &mut out);
         assert_eq!(out.len(), 200);
+    }
+
+    #[test]
+    fn level_gain_and_route_need() {
+        assert!(Level::default().is_default());
+        assert_eq!(Level { percent: 50, muted: false }.gain(150), 0.5);
+        assert_eq!(Level { percent: 80, muted: true }.gain(150), 0.0);
+        assert_eq!(Level { percent: 400, muted: false }.gain(150), 1.5);
+        // Ở thiết bị gốc + mức mặc định: phát thẳng. Còn lại đều cần tap.
+        assert!(!needs_route(true, Level::default()));
+        assert!(needs_route(true, Level { percent: 60, muted: false }));
+        assert!(needs_route(true, Level { percent: 100, muted: true }));
+        assert!(needs_route(false, Level::default()));
+    }
+
+    #[test]
+    fn ramp_is_smooth_and_clips_above_unity() {
+        // 4 frame mono -> mono, đổi từ 0 lên 1: tăng dần, frame cuối đúng bằng đích.
+        let mut dst = [9.0f32; 4];
+        write_buffer_ramp(&[1.0, 1.0, 1.0, 1.0], 1, &mut dst, 1, 0, 1, 0.0, 1.0);
+        assert_eq!(dst, [0.25, 0.5, 0.75, 1.0]);
+        // Hệ số 1.5: mẫu lớn bị kẹp ở ±1, mẫu nhỏ vẫn được khuếch đại.
+        let mut dst = [0.0f32; 3];
+        write_buffer_ramp(&[0.9, -0.9, 0.2], 1, &mut dst, 1, 0, 1, 1.5, 1.5);
+        assert_eq!(dst[0], 1.0);
+        assert_eq!(dst[1], -1.0);
+        assert!((dst[2] - 0.3).abs() < 1e-6);
+        // Hệ số cố định <= 1 giống write_buffer.
+        let (mut a, mut b) = ([0.0f32; 2], [0.0f32; 2]);
+        write_buffer(&[0.4, -0.6], 1, &mut a, 1, 0, 1, 0.5);
+        write_buffer_ramp(&[0.4, -0.6], 1, &mut b, 1, 0, 1, 0.5, 0.5);
+        assert_eq!(a, b);
     }
 }

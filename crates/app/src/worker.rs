@@ -83,6 +83,7 @@ fn push(ui: &Weak<AppWindow>, be: &mut Backend, config: &SharedConfig) -> switch
         devices: be.devices()?,
         streams: be.streams()?,
         config: config.lock().unwrap().clone(),
+        fixed_volume: be.fixed_volume_devices().unwrap_or_default(),
     };
     let _ = ui.upgrade_in_event_loop(move |ui| apply_snapshot(&ui, snap));
     Ok(())
