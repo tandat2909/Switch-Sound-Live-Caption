@@ -172,6 +172,9 @@ msgstr "Devices"
 msgid "Quy tắc"
 msgstr "Rules"
 
+msgid "Lịch sử"
+msgstr "History"
+
 msgid "Cài đặt"
 msgstr "Settings"
 
@@ -190,6 +193,9 @@ msgstr "Output devices"
 msgid "Quy tắc đã ghim"
 msgstr "Pinned rules"
 
+msgid "Lịch sử phụ đề"
+msgstr "Caption history"
+
 msgid "Chọn một hoặc nhiều thiết bị phát cho từng ứng dụng"
 msgstr "Choose one or more output devices for each app"
 
@@ -198,6 +204,9 @@ msgstr "Set the default device and the volume of each device"
 
 msgid "Ứng dụng được ghim sẽ luôn phát ra đúng các thiết bị này"
 msgstr "Pinned apps always play on these devices"
+
+msgid "Mỗi lần bật phụ đề là một phiên: câu gốc và bản dịch được lưu lại trên máy"
+msgstr "Each time captions are turned on is one session: the original text and translations are saved on this computer"
 
 msgid "Bộ xử lý, thư mục lưu trữ và model AI — mọi thứ chạy ngay trên máy"
 msgstr "Processor, storage folders and AI models — everything runs on this computer"
@@ -445,6 +454,57 @@ msgstr "The \"Summarize\" button in the caption window: checklists, action items
 msgid "Tóm tắt phụ đề bằng"
 msgstr "Summarize captions with"
 
+msgid "Tìm theo nguồn hoặc nội dung"
+msgstr "Search by source or content"
+
+msgid "Tìm phiên"
+msgstr "Search sessions"
+
+msgid "Chưa có phiên nào. Bật phụ đề (nút CC) cho một ứng dụng, các câu sẽ được lưu ở đây."
+msgstr "No sessions yet. Turn on captions (CC button) for an app and its sentences will be saved here."
+
+msgid "Không tìm thấy phiên nào"
+msgstr "No sessions found"
+
+msgid "Đang ghi"
+msgstr "Recording"
+
+msgid "Chọn một phiên bên trái để xem câu gốc và bản dịch"
+msgstr "Pick a session on the left to see the original text and translation"
+
+msgid "Sao chép"
+msgstr "Copy"
+
+msgid "Chép cả phiên dạng Markdown"
+msgstr "Copy the whole session as Markdown"
+
+msgid "Xuất .md"
+msgstr "Export .md"
+
+msgid "Lưu phiên thành file Markdown vào thư mục lưu trữ"
+msgstr "Save the session as a Markdown file in the storage folder"
+
+msgid "Bấm lần nữa để xoá"
+msgstr "Click again to delete"
+
+msgid "Xoá"
+msgstr "Delete"
+
+msgid "Xoá phiên này khỏi lịch sử"
+msgstr "Delete this session from history"
+
+msgid "Phiên này chưa có câu nào"
+msgstr "This session has no sentences yet"
+
+msgid "Dịch lỗi"
+msgstr "Translation failed"
+
+msgid "Bản dịch"
+msgstr "Translation"
+
+msgid "Mở thư mục lưu trữ"
+msgstr "Open the storage folder"
+
 msgid "Chưa có quy tắc nào.\nBấm biểu tượng ghim ở một ứng dụng để nó luôn phát ra thiết bị đã chọn."
 msgstr "No rules yet.\nClick the pin icon on an app to always play it on the chosen devices."
 
@@ -690,9 +750,6 @@ msgstr "Translating..."
 
 msgid "→ {}"
 msgstr "→ {}"
-
-msgid "Sao chép"
-msgstr "Copy"
 
 msgid "Lưu .txt + .srt"
 msgstr "Save .txt + .srt"

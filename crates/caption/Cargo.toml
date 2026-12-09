@@ -17,6 +17,8 @@ bzip2 = "0.4"
 tar = "0.4"
 flate2 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Lịch sử phụ đề; SQLite biên dịch kèm (không cần thư viện hệ thống, chạy mọi distro / Windows / macOS).
+rusqlite = { version = "0.37", features = ["bundled"] }
 
 [dev-dependencies]
 # Máy chủ WebSocket giả cho test nhận dạng realtime (chạy offline).

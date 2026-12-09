@@ -30,6 +30,7 @@ mod ai_page;
 mod callbacks;
 mod captions;
 mod commands;
+mod history_page;
 mod i18n;
 mod media;
 mod settings_page;
@@ -67,6 +68,7 @@ fn main() -> Result<(), slint::PlatformError> {
     settings_page::setup(&ui, config.clone());
     ai_page::setup(&ui, config.clone());
     summary_window::init(config.clone());
+    history_page::setup(&ui, config.clone());
     ui.set_fallback(config.lock().unwrap().fallback_to_speaker);
 
     let (tx, rx) = mpsc::channel::<Cmd>();
