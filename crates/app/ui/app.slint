@@ -17,6 +17,7 @@ export struct DeviceData {
     volume: int,
     muted: bool,
     count: int,
+    volume-fixed: bool,   // thiết bị không chỉnh được âm lượng (VD: HDMI trên macOS)
 }
 
 export struct ChipData {
@@ -365,8 +366,10 @@ component VolumeSlider inherits Rectangle {
     in property <int> maximum: 150;
     in property <color> fill: Theme.accent;
     in property <string> label;
+    in property <bool> enabled: true;
     callback changed(int);
 
+    opacity: root.enabled ? 1 : 0.35;
     property <int> drag;
     property <int> shown: ta.pressed ? drag : value;
     property <float> ratio: max(0, min(1, shown / maximum));
@@ -403,7 +406,8 @@ component VolumeSlider inherits Rectangle {
     }
 
     ta := TouchArea {
-        mouse-cursor: pointer;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                 root.drag = round(max(0, min(1, self.mouse-x / root.width)) * root.maximum);
@@ -3010,12 +3014,24 @@ export component AppWindow inherits Window {
                                 value: d.volume;
                                 fill: Theme.kind-color(d.kind);
                                 label: @tr("Âm lượng {}", d.label);
+                                enabled: !d.volume-fixed;
                                 changed(v) => { root.set-device-volume(d.name, v); }
+                                fixed-ta := TouchArea {
+                                    enabled: d.volume-fixed;
+                                }
+                                TipTrigger {
+                                    text: d.volume-fixed ? @tr("Thiết bị này không cho chỉnh âm lượng. Chỉnh trên chính thiết bị, hoặc chỉnh âm lượng từng ứng dụng.") : "";
+                                    hover: fixed-ta.has-hover;
+                                    pressed: fixed-ta.pressed;
+                                    at: parent.absolute-position;
+                                    w: parent.width;
+                                    h: parent.height;
+                                }
                             }
                             Text {
                                 width: 40px;
-                                text: @tr("{}%", d.volume);
-                                color: #C4CAD6;
+                                text: d.volume-fixed ? "—" : @tr("{}%", d.volume);
+                                color: d.volume-fixed ? Theme.dim : #C4CAD6;
                                 font-size: 13px;
                                 horizontal-alignment: right;
                                 vertical-alignment: center;

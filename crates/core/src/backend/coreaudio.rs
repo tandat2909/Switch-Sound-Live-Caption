@@ -10,7 +10,9 @@
 //! - Nhiều thiết bị: `routing::ensure_combo` gọi `load_module("module-combine-sink", ..)`;
 //!   backend này giả lập module đó bằng một "thiết bị gộp" ảo (index từ [`COMBO_INDEX_BASE`]),
 //!   chuyển luồng vào thiết bị gộp = một aggregate gồm mọi thiết bị thành viên.
-//! - Không có: âm lượng từng luồng, cổng / trạng thái jack (macOS không có API công khai).
+//! - Âm lượng / tắt tiếng từng ứng dụng: macOS không có API, nên ứng dụng đi qua cùng bộ tap + phát lại và
+//!   được nhân hệ số (`Level` trong `Registry`); mức mặc định ở thiết bị gốc thì không tạo tap.
+//! - Không có: cổng / trạng thái jack (macOS không có API công khai).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -30,10 +32,10 @@ use objc2_core_audio_types::AudioBuffer;
 use super::coreaudio_route::{registry, Combo, Route};
 use super::coreaudio_sys::{self as sys, SYSTEM};
 use super::coreaudio_util::{
-    app_display_name, builtin_port, kind_from_transport, percent_to_scalar, scalar_to_percent, ComboArgs,
-    COMBO_INDEX_BASE, OWN_UID_PREFIX,
+    app_display_name, builtin_port, kind_from_transport, needs_route, percent_to_scalar, scalar_to_percent, ComboArgs,
+    Level, COMBO_INDEX_BASE, OWN_UID_PREFIX,
 };
-use super::{AudioBackend, Caps};
+use super::{AudioBackend, Caps, MAX_VOLUME_PERCENT};
 use crate::error::{Error, Result};
 use crate::model::{Device, DeviceKind, Stream};
 
@@ -255,10 +257,74 @@ fn signature() -> u64 {
 fn prune_routes(alive: &[AudioObjectID]) {
     let dead: Vec<Route> = {
         let mut reg = registry();
+        // Tiến trình đã thoát: quên luôn mức âm lượng của nó.
+        reg.levels.retain(|(p, _)| alive.contains(p));
         let gone: Vec<AudioObjectID> = reg.routes.iter().map(|(p, _)| *p).filter(|p| !alive.contains(p)).collect();
         gone.into_iter().filter_map(|p| reg.take_route(p)).collect()
     };
     drop(dead); // huỷ tap / aggregate ngoài khoá
+}
+
+/// Đưa ứng dụng về đúng trạng thái theo mức âm lượng hiện tại của nó:
+/// - đang có route: đổi hệ số ngay; nếu route chỉ để chỉnh âm lượng (ra đúng thiết bị gốc) mà mức đã về
+///   mặc định thì gỡ route, ứng dụng phát thẳng lại (hết trễ);
+/// - chưa có route và mức khác mặc định: tạo route ra đúng thiết bị ứng dụng đang dùng, kèm hệ số.
+fn retune(stream: AudioObjectID) -> Result<()> {
+    let outputs = output_device_ids()?;
+    let natural = process_device(stream, &outputs, default_output().unwrap_or(0));
+    let natural_uid = outputs.iter().find(|(id, _)| *id == natural).map(|(_, u)| u.clone());
+
+    // Đọc mức và route trong CÙNG một lần khoá: luồng khác (watcher / worker) không chen vào giữa được.
+    let (stale, gain) = {
+        let mut reg = registry();
+        let level = reg.level(stream);
+        let gain = level.gain(MAX_VOLUME_PERCENT);
+        let stale = match reg.route(stream) {
+            Some(r) => {
+                let at_natural = r.targets.len() == 1 && r.targets.first() == natural_uid.as_ref();
+                if needs_route(at_natural, level) {
+                    r.set_gain(gain);
+                    return Ok(());
+                }
+                reg.take_route(stream)
+            }
+            None if level.is_default() => return Ok(()),
+            None => None,
+        };
+        (stale, gain)
+    };
+    if stale.is_some() {
+        drop(stale); // huỷ tap / aggregate ngoài khoá
+        return Ok(());
+    }
+
+    let Some(uid) = natural_uid else {
+        return Err(Error::DeviceNotFound(format!("#{natural}")));
+    };
+    let pid = sys::get::<i32>(stream, &sys::global(kAudioProcessPropertyPID)).unwrap_or(0);
+    let label = sys::process_name(pid).unwrap_or_else(|| format!("#{stream}"));
+    let route = Route::new(stream, &label, &[(natural, uid)], natural, gain)?;
+    let replaced = {
+        let mut reg = registry();
+        // Mức có thể vừa đổi trong lúc tạo tap (ngoài khoá): áp mức mới nhất trước khi đưa vào sổ.
+        route.set_gain(reg.level(stream).gain(MAX_VOLUME_PERCENT));
+        let old = reg.take_route(stream);
+        reg.routes.push((stream, route));
+        old
+    };
+    drop(replaced);
+    Ok(())
+}
+
+/// Đặt mức âm lượng phần mềm cho ứng dụng rồi áp dụng. Lỗi tạo route thì trả mức cũ lại.
+fn set_level(stream: AudioObjectID, change: impl FnOnce(Level) -> Level) -> Result<()> {
+    if !process_ids()?.contains(&stream) {
+        return Err(Error::StreamNotFound(format!("#{stream}")));
+    }
+    let old = registry().level(stream);
+    let new = change(old);
+    registry().set_level(stream, new);
+    retune(stream).inspect_err(|_| registry().set_level(stream, old))
 }
 
 impl AudioBackend for CoreAudioBackend {
@@ -278,9 +344,23 @@ impl AudioBackend for CoreAudioBackend {
             jack_detect: false,
             port_switch: false,
             per_stream_capture: true,
-            stream_volume: false,
+            // Âm lượng / tắt tiếng từng ứng dụng: nhân hệ số trong bộ phát lại của process tap.
+            stream_volume: true,
             set_default: true,
         }
+    }
+
+    /// Thiết bị không có điều khiển âm lượng ghi được (HDMI / DisplayPort, một số DAC USB): macOS không chỉnh được.
+    fn fixed_volume_devices(&mut self) -> Result<Vec<String>> {
+        Ok(output_device_ids()?
+            .into_iter()
+            .filter(|(id, _)| {
+                !control_elements(*id, kAudioDevicePropertyVolumeScalar)
+                    .into_iter()
+                    .any(|e| sys::settable(*id, &output_addr(kAudioDevicePropertyVolumeScalar, e)))
+            })
+            .map(|(_, uid)| uid)
+            .collect())
     }
 
     fn default_device_name(&mut self) -> Result<Option<String>> {
@@ -337,8 +417,8 @@ impl AudioBackend for CoreAudioBackend {
                 icon_name: bundle,
                 device_index: routed.map(|r| r.device_index).unwrap_or_else(|| process_device(p, &outputs, default)),
                 channels: 2,
-                volume_percent: 100,
-                muted: false,
+                volume_percent: reg.level(p).percent,
+                muted: reg.level(p).muted,
                 corked: !running,
             });
         }
@@ -377,15 +457,16 @@ impl AudioBackend for CoreAudioBackend {
         let old = registry().take_route(stream);
         drop(old);
 
-        // Về đúng thiết bị ứng dụng tự chọn: không cần tap.
+        // Về đúng thiết bị ứng dụng tự chọn và âm lượng mặc định: không cần tap, phát thẳng.
         let natural = process_device(stream, &outputs, default_output().unwrap_or(0));
-        if targets.len() == 1 && targets[0].0 == natural {
+        let level = registry().level(stream);
+        if !needs_route(targets.len() == 1 && targets[0].0 == natural, level) {
             return Ok(());
         }
 
         let pid = sys::get::<i32>(stream, &sys::global(kAudioProcessPropertyPID)).unwrap_or(0);
         let label = sys::process_name(pid).unwrap_or_else(|| format!("#{stream}"));
-        let route = Route::new(stream, &label, &targets, device)?;
+        let route = Route::new(stream, &label, &targets, device, level.gain(MAX_VOLUME_PERCENT))?;
         // Luồng khác (watcher / worker) vừa kịp tạo route cho cùng ứng dụng: giữ route mới nhất.
         let replaced = {
             let mut reg = registry();
@@ -405,12 +486,15 @@ impl AudioBackend for CoreAudioBackend {
         sys::set(SYSTEM, &sys::global(kAudioHardwarePropertyDefaultOutputDevice), &id)
     }
 
-    fn set_stream_volume(&mut self, _stream: &Stream, _percent: u32) -> Result<()> {
-        unsupported("âm lượng từng ứng dụng")
+    /// macOS không có API âm lượng cho ứng dụng khác: âm thanh đi qua process tap rồi được nhân hệ số
+    /// khi phát lại (trễ thêm khoảng 10–30 ms khi mức khác 100%; về 100% thì phát thẳng lại).
+    fn set_stream_volume(&mut self, stream: &Stream, percent: u32) -> Result<()> {
+        let percent = percent.min(MAX_VOLUME_PERCENT);
+        set_level(stream.index, |l| Level { percent, ..l })
     }
 
-    fn set_stream_mute(&mut self, _stream: u32, _mute: bool) -> Result<()> {
-        unsupported("tắt tiếng từng ứng dụng")
+    fn set_stream_mute(&mut self, stream: u32, mute: bool) -> Result<()> {
+        set_level(stream, |l| Level { muted: mute, ..l })
     }
 
     fn set_device_volume(&mut self, device: &Device, percent: u32) -> Result<()> {
@@ -567,6 +651,7 @@ impl Drop for CoreAudioBackend {
             if reg.users > 0 {
                 return;
             }
+            reg.levels.clear();
             (std::mem::take(&mut reg.routes), std::mem::take(&mut reg.combos))
         };
         drop(routes);

@@ -118,6 +118,12 @@ pub trait AudioBackend {
     /// Khả năng của backend trên nền tảng này.
     fn capabilities(&self) -> Caps;
 
+    /// Tên các thiết bị KHÔNG chỉnh được âm lượng (VD trên macOS: màn hình HDMI / DisplayPort không có điều
+    /// khiển âm lượng). Giao diện làm mờ thanh âm lượng của chúng. Mặc định: thiết bị nào cũng chỉnh được.
+    fn fixed_volume_devices(&mut self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
     /// Tên thiết bị phát mặc định.
     fn default_device_name(&mut self) -> Result<Option<String>>;
     /// Thiết bị phát, sắp theo index.
