@@ -18,7 +18,7 @@ và **làm phụ đề trực tiếp chạy hoàn toàn trên máy** (nhận d�
 - Nhận dạng: Zipformer streaming (sherpa-onnx, CPU) hoặc Whisper (whisper.cpp, CPU hoặc **GPU mọi hãng qua Vulkan**).
 - Dịch: Opus-MT / M2M100 qua CTranslate2. Model tải về khi dùng lần đầu; có trang quản lý và thêm model riêng.
 - **AI API (tuỳ chọn, gửi dữ liệu ra ngoài)**: kết nối OpenAI, Claude, Gemini, OpenRouter, Groq, Ollama, LM Studio…
-  để dịch phụ đề bằng LLM, tóm tắt phụ đề thành checklist, và nhận dạng giọng nói qua API: **theo câu**
+  để dịch phụ đề bằng LLM, tóm tắt phụ đề dạng trò chuyện (việc cần làm, các bước, ý chính, email hoặc yêu cầu riêng; sửa Markdown, sửa phụ đề làm ngữ cảnh, tìm theo chữ / khung giờ), và nhận dạng giọng nói qua API: **theo câu**
   (`/audio/transcriptions`: OpenAI, Groq) hoặc **realtime qua WebSocket** (OpenAI Realtime: chữ hiện ngay khi đang nói).
 - Công cụ dòng lệnh `switch-sound` (list / move / default / volume / mute / port / watch).
 

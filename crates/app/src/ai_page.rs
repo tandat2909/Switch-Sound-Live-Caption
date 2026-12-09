@@ -126,7 +126,7 @@ fn typed_key(ui: &AppWindow) -> String {
 }
 
 /// Phông chữ đơn cách theo hệ điều hành (key, mã model, địa chỉ).
-fn mono_font() -> &'static str {
+pub(crate) fn mono_font() -> &'static str {
     if cfg!(windows) {
         "Consolas"
     } else if cfg!(target_os = "macos") {
@@ -177,7 +177,7 @@ fn is_stt_model(m: &str) -> bool {
 }
 
 /// Tên dễ đọc và mô tả của model quen thuộc ("claude-opus-5-5" -> "Opus 5.5").
-fn model_info(id: &str) -> (String, String) {
+pub(crate) fn model_info(id: &str) -> (String, String) {
     let desc = match id {
         "claude-haiku-5-5" => t!("Nhanh, chi phí thấp"),
         "claude-sonnet-5-5" => t!("Cân bằng tốc độ và chất lượng"),

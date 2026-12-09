@@ -184,6 +184,15 @@ msgstr "Wine red"
 msgid "Đang kết nối..."
 msgstr "Connecting..."
 
+msgid "Tự động"
+msgstr "Auto"
+
+msgid "Tự về loa máy: bật"
+msgstr "Speaker fallback: on"
+
+msgid "Tự về loa máy: tắt"
+msgstr "Speaker fallback: off"
+
 msgid "Logo Switch Sound"
 msgstr "Switch Sound logo"
 
@@ -202,38 +211,11 @@ msgstr "History"
 msgid "Cài đặt"
 msgstr "Settings"
 
-msgid "Tự về loa máy"
-msgstr "Speaker fallback"
-
-msgid "Tự về loa máy khi Bluetooth ngắt"
-msgstr "Fall back to speakers when Bluetooth disconnects"
-
-msgid "Tự về loa máy khi Bluetooth ngắt. Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về."
-msgstr "Switch to the speakers when Bluetooth disconnects. When the headphones reconnect, pinned apps move back automatically."
-
-msgid "Tự động"
-msgstr "Auto"
-
-msgid "Thoát ứng dụng"
-msgstr "Quit app"
+msgid "Tuỳ chọn"
+msgstr "Custom"
 
 msgid "Thu nhỏ thanh bên"
 msgstr "Collapse sidebar"
-
-msgid "Tự về loa máy khi Bluetooth ngắt: bật"
-msgstr "Fall back to speakers when Bluetooth disconnects: on"
-
-msgid "Tự về loa máy khi Bluetooth ngắt: tắt"
-msgstr "Fall back to speakers when Bluetooth disconnects: off"
-
-msgid "Ngôn ngữ: Tiếng Việt"
-msgstr "Language: Tiếng Việt"
-
-msgid "Ngôn ngữ: English"
-msgstr "Language: English"
-
-msgid "Ngôn ngữ: theo hệ thống"
-msgstr "Language: system default"
 
 msgid "Mở rộng thanh bên"
 msgstr "Expand sidebar"
@@ -358,9 +340,6 @@ msgstr "Where captions (.txt / .srt) and downloaded models are stored."
 msgid "Phụ đề đã lưu"
 msgstr "Saved captions"
 
-msgid "Tuỳ chọn"
-msgstr "Custom"
-
 msgid "Mở"
 msgstr "Open"
 
@@ -385,6 +364,9 @@ msgstr "Open the AI models folder"
 msgid "Âm thanh"
 msgstr "Audio"
 
+msgid "Tự về loa máy khi Bluetooth ngắt"
+msgstr "Fall back to speakers when Bluetooth disconnects"
+
 msgid "Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về."
 msgstr "When the headphones reconnect, pinned apps move back automatically."
 
@@ -396,6 +378,12 @@ msgstr "Add"
 
 msgid "Nhận dạng bằng nhà cung cấp AI đã kết nối (tab AI API). Âm thanh được gửi tới nhà cung cấp; chọn model \"AI API\" trong cửa sổ phụ đề."
 msgstr "Recognize speech with a connected AI provider (AI API tab). Audio is sent to the provider; pick the \"AI API\" model in the caption window."
+
+msgid "Model dịch phụ đề"
+msgstr "Caption translation models"
+
+msgid "Dịch bằng nhà cung cấp AI đã kết nối (tab AI API), thay cho model trên máy. Câu phụ đề được gửi tới nhà cung cấp."
+msgstr "Translate with a connected AI provider (AI API tab) instead of the on-device model. Caption sentences are sent to the provider."
 
 msgid "Phụ đề nổi"
 msgstr "Floating captions"
@@ -517,12 +505,6 @@ msgstr "The \"Summarize\" button in the caption window: checklists, action items
 msgid "Tóm tắt phụ đề bằng"
 msgstr "Summarize captions with"
 
-msgid "Model dịch phụ đề"
-msgstr "Caption translation models"
-
-msgid "Dịch bằng nhà cung cấp AI đã kết nối (tab AI API), thay cho model trên máy. Câu phụ đề được gửi tới nhà cung cấp."
-msgstr "Translate with a connected AI provider (AI API tab) instead of the on-device model. Caption sentences are sent to the provider."
-
 msgid "Tìm theo nguồn hoặc nội dung"
 msgstr "Search by source or content"
 
@@ -582,6 +564,18 @@ msgstr "→  {}"
 
 msgid "Xoá quy tắc {}"
 msgstr "Delete rule {}"
+
+msgid "Tự về loa máy"
+msgstr "Speaker fallback"
+
+msgid "Tự về loa máy khi Bluetooth ngắt. Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về."
+msgstr "Switch to the speakers when Bluetooth disconnects. When the headphones reconnect, pinned apps move back automatically."
+
+msgid "Thoát ứng dụng"
+msgstr "Quit app"
+
+msgid "Hệ thống"
+msgstr "System"
 
 msgid "Kết nối {}"
 msgstr "Connect {}"
@@ -850,65 +844,77 @@ msgstr "Open saved folder"
 msgid "Tóm tắt — {}"
 msgstr "Summary — {}"
 
-msgid "Yêu cầu riêng"
-msgstr "Custom request"
+msgid "Chưa có phụ đề"
+msgstr "No captions"
 
-msgid "Yêu cầu riêng (không bắt buộc), VD: liệt kê các deadline"
-msgstr "Custom request (optional), e.g. list the deadlines"
+msgid "Phụ đề · {}"
+msgstr "Captions · {}"
 
-msgid "Đang tóm tắt…"
-msgstr "Summarizing…"
+msgid "Xem phụ đề gốc"
+msgstr "View the original captions"
 
-msgid "Gửi phụ đề tới AI để tóm tắt"
-msgstr "Send the captions to the AI to summarize"
+msgid "Chưa có phụ đề để tóm tắt"
+msgstr "No captions to summarize yet"
 
-msgid "Tự nhận diện"
-msgstr "Auto"
+msgid "Bật phụ đề cho nguồn này, hoặc để nguồn phát thêm đến khi có câu."
+msgstr "Turn on captions for this source, or keep it playing until some lines come in."
 
-msgid "AI tự nhận ra loại nội dung và cách tóm tắt phù hợp"
-msgstr "The AI detects the kind of content and summarizes it accordingly"
+msgid "Bạn cần gì từ nội dung này?"
+msgstr "What do you need from this content?"
+
+msgid "Chọn một kiểu bên dưới hoặc tự viết yêu cầu. AI đọc phụ đề và trả lời bằng Markdown."
+msgstr "Pick a format below or write your own request. The AI reads the captions and answers in Markdown."
 
 msgid "Việc cần làm"
 msgstr "Action items"
 
-msgid "Liệt kê các việc cần làm: ai làm, làm gì, hạn chót"
-msgstr "List the action items: who, what, deadline"
+msgid "Checklist những việc phải làm"
+msgstr "A checklist of things to do"
 
 msgid "Các bước"
 msgstr "Steps"
 
-msgid "Liệt kê các bước làm theo dạng checklist"
-msgstr "List the steps to follow as a checklist"
+msgid "Các bước làm theo, đánh số"
+msgstr "Numbered how-to steps"
 
 msgid "Ý chính"
 msgstr "Key points"
 
-msgid "Tóm tắt các ý chính ngắn gọn"
-msgstr "Summarize the key points briefly"
+msgid "Tóm tắt ngắn gạch đầu dòng"
+msgstr "Short bullet summary"
 
 msgid "Email"
 msgstr "Email"
 
-msgid "Viết một email ngắn tóm tắt nội dung để gửi đồng nghiệp"
-msgstr "Write a short email summarizing the content for a colleague"
+msgid "Email ngắn gửi đồng nghiệp"
+msgstr "A short email for a colleague"
 
-msgid "Bấm \"Tóm tắt\" để AI đọc phụ đề và tạo checklist, việc cần làm hoặc đề xuất phù hợp với nội dung."
-msgstr "Click \"Summarize\" to have the AI read the captions and create checklists, action items or suggestions that fit the content."
+msgid "Đang đọc phụ đề…"
+msgstr "Reading captions…"
 
-msgid "CHECKLIST · VIỆC CẦN LÀM"
-msgstr "CHECKLIST · ACTION ITEMS"
+msgid "Thử lại"
+msgstr "Retry"
 
-msgid "QUYẾT ĐỊNH"
-msgstr "DECISIONS"
+msgid "Đã sửa"
+msgstr "Edited"
 
-msgid "CÂU HỎI CÒN MỞ"
-msgstr "OPEN QUESTIONS"
+msgid "Xem"
+msgstr "View"
 
-msgid "ĐỀ XUẤT"
-msgstr "SUGGESTIONS"
+msgid "Sửa"
+msgstr "Edit"
 
-msgid "Bấm để AI làm theo đề xuất này"
-msgstr "Click to have the AI follow this suggestion"
+msgid "Tóm tắt trống. Chuyển sang Sửa để tự viết."
+msgstr "Empty summary. Switch to Edit to write one."
+
+msgid "Markdown · ## tiêu đề, - danh sách, - [ ] việc cần làm · Ctrl + S để lưu"
+msgstr "Markdown · ## heading, - list, - [ ] to-do · Ctrl + S to save"
+
+msgid "Về bản AI viết"
+msgstr "Revert to AI version"
+
+msgid "Đã chép"
+msgstr "Copied"
 
 msgid "Sao chép Markdown"
 msgstr "Copy Markdown"
@@ -916,8 +922,68 @@ msgstr "Copy Markdown"
 msgid "Lưu .md"
 msgstr "Save .md"
 
-msgid "Lưu vào thư mục phụ đề"
-msgstr "Save to the captions folder"
+msgid "Tạo lại"
+msgstr "Regenerate"
+
+msgid "Yêu cầu riêng (không bắt buộc), VD: liệt kê các hạn chót"
+msgstr "Custom request (optional), e.g. list the deadlines"
+
+msgid "Yêu cầu riêng"
+msgstr "Custom request"
+
+msgid "Ngữ cảnh: chưa có phụ đề"
+msgstr "Context: no captions yet"
+
+msgid "Ngữ cảnh: {} câu phụ đề (đã sửa)"
+msgstr "Context: {} caption lines (edited)"
+
+msgid "Ngữ cảnh: {} câu phụ đề"
+msgstr "Context: {} caption lines"
+
+msgid "Shift + Enter để xuống dòng"
+msgstr "Shift + Enter for new line"
+
+msgid "Quay lại"
+msgstr "Back"
+
+msgid "Phụ đề gốc"
+msgstr "Original captions"
+
+msgid "Chép tất cả"
+msgstr "Copy all"
+
+msgid "Sửa từ nhận dạng sai hoặc xoá dòng nhiễu. Phụ đề đã lưu sẽ là ngữ cảnh mới cho cuộc trò chuyện này."
+msgstr "Fix wrong words or delete lines that are noise. Saved captions become the new context for this chat."
+
+msgid "Đây là ngữ cảnh của cuộc trò chuyện. AI đọc các câu phụ đề này khi tóm tắt hoặc trả lời."
+msgstr "This is the context of this chat. The AI reads these captions when it summarizes or answers."
+
+msgid "Tìm chữ, giờ (13:17) hoặc khung giờ (13:10-13:20)"
+msgstr "Search text, a time (13:17) or a range (13:10-13:20)"
+
+msgid "Tìm trong phụ đề"
+msgstr "Search captions"
+
+msgid "{} kết quả"
+msgstr "{} matches"
+
+msgid "Xoá ô tìm"
+msgstr "Clear search"
+
+msgid "Không có dòng nào khớp"
+msgstr "No matching lines"
+
+msgid "Thử từ khác."
+msgstr "Try another word."
+
+msgid "Xoá dòng"
+msgstr "Delete line"
+
+msgid "Khôi phục bản gốc"
+msgstr "Restore original"
+
+msgid "Lưu phụ đề"
+msgstr "Save captions"
 
 msgid "Gốc+Dịch"
 msgstr "Both"
