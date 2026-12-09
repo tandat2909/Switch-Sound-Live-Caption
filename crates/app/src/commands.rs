@@ -7,6 +7,43 @@ use switch_sound_core::{app_key, routing, AudioBackend, Backend, Config, Stream}
 
 pub type SharedConfig = Arc<Mutex<Config>>;
 
+/// macOS: âm lượng từng ứng dụng do Switch Sound tự làm (hệ số của process tap) nên mất khi ứng dụng phát lại hoặc
+/// Switch Sound khởi động lại: phải tự nhớ. Linux / Windows: máy chủ âm thanh đã nhớ, không đụng tới.
+const REMEMBER_LEVELS: bool = cfg!(target_os = "macos");
+
+/// Ghi mức người dùng vừa đặt cho ứng dụng vào cấu hình.
+fn remember_level(config: &SharedConfig, s: &Stream, percent: u32, muted: bool) {
+    if !REMEMBER_LEVELS {
+        return;
+    }
+    let mut cfg = config.lock().unwrap();
+    if cfg.set_app_level(&app_key(s), percent, muted) {
+        save(&cfg);
+    }
+}
+
+/// Áp lại mức đã nhớ cho các ứng dụng đang ở mức mặc định (vừa bắt đầu phát, hoặc Switch Sound vừa mở).
+/// Người dùng kéo về 100% thì mức đã nhớ bị xoá ngay trong lệnh đó, nên ở đây không áp lại nhầm.
+pub fn restore_levels(be: &mut Backend, config: &SharedConfig) -> switch_sound_core::Result<()> {
+    if !REMEMBER_LEVELS {
+        return Ok(());
+    }
+    let levels = config.lock().unwrap().app_levels.clone();
+    if levels.is_empty() {
+        return Ok(());
+    }
+    for s in be.streams()?.iter().filter(|s| s.volume_percent == 100 && !s.muted) {
+        let Some(level) = levels.get(&app_key(s)) else { continue };
+        if level.percent != 100 {
+            be.set_stream_volume(s, level.percent)?;
+        }
+        if level.muted {
+            be.set_stream_mute(s.index, true)?;
+        }
+    }
+    Ok(())
+}
+
 pub enum Cmd {
     Select { stream: u32, device: String, multi: bool },
     StreamVolume { stream: u32, percent: u32 },
@@ -100,11 +137,14 @@ pub fn run_cmd(be: &mut Backend, config: &SharedConfig, cmd: Cmd) -> switch_soun
         }
         Cmd::StreamVolume { stream, percent } => {
             if let Some(s) = be.streams()?.iter().find(|s| s.index == stream) {
+                // Nhớ TRƯỚC khi đặt: luồng watcher không kịp áp lại mức cũ giữa hai bước.
+                remember_level(config, s, percent, s.muted);
                 be.set_stream_volume(s, percent)?;
             }
         }
         Cmd::StreamMute { stream } => {
             if let Some(s) = be.streams()?.iter().find(|s| s.index == stream) {
+                remember_level(config, s, s.volume_percent, !s.muted);
                 be.set_stream_mute(s.index, !s.muted)?;
             }
         }
@@ -162,6 +202,7 @@ pub fn run_cmd(be: &mut Backend, config: &SharedConfig, cmd: Cmd) -> switch_soun
         }
         Cmd::GroupVolume { app, percent } => {
             for s in be.streams()?.iter().filter(|s| app_key(s) == app) {
+                remember_level(config, s, percent, s.muted);
                 be.set_stream_volume(s, percent)?;
             }
         }
@@ -169,6 +210,7 @@ pub fn run_cmd(be: &mut Backend, config: &SharedConfig, cmd: Cmd) -> switch_soun
             let streams: Vec<Stream> = be.streams()?.into_iter().filter(|s| app_key(s) == app).collect();
             let mute = !streams.iter().all(|s| s.muted);
             for s in &streams {
+                remember_level(config, s, s.volume_percent, mute);
                 be.set_stream_mute(s.index, mute)?;
             }
         }

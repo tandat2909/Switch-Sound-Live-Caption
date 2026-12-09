@@ -184,7 +184,8 @@ Hỗ trợ **macOS 14.2 trở lên** (Apple Silicon và Mac Intel). Build trực
 - Phát ra nhiều thiết bị: aggregate device có bù lệch đồng hồ, cả hai bản do Switch Sound phát nên khớp nhau.
 - Âm lượng / tắt tiếng riêng từng ứng dụng (tới 150%): macOS không có API cho việc này, nên âm thanh của ứng dụng đi
   qua cùng process tap rồi được nhân hệ số khi phát lại. Khi mức khác 100% thì chậm thêm khoảng 10–30 ms; về 100%
-  thì ứng dụng phát thẳng lại. Thoát Switch Sound thì mọi ứng dụng về 100% (chưa nhớ mức qua các lần mở).
+  thì ứng dụng phát thẳng lại. App Switch Sound nhớ mức của từng ứng dụng (trong `config.json`) và áp lại khi ứng dụng phát lại hoặc khi mở lại
+  Switch Sound; thoát Switch Sound thì các ứng dụng phát thẳng ở 100%.
   Lệnh `switch-sound volume` / `mute` trên macOS giữ chạy tới khi Ctrl+C. Chrome gộp mọi tab thành một luồng.
 - Không có: đổi cổng / nhận biết cắm tai nghe, tên bài / ảnh bìa (macOS không có API công khai tương đương MPRIS).
 - Whisper chạy GPU qua **Metal**; dịch (CTranslate2) dùng Apple Accelerate.

@@ -16,7 +16,7 @@ pub mod select;
 pub mod watcher;
 
 pub use backend::{AudioBackend, Backend, Caps, MAX_VOLUME_PERCENT};
-pub use config::{app_key, AiProvider, AiSettings, CaptionStyle, Config, Rule};
+pub use config::{app_key, AiProvider, AppLevel, AiSettings, CaptionStyle, Config, Rule};
 pub use error::{Error, Result};
 pub use model::{Device, DeviceKind, Port, PortKind, Stream};
 pub use watcher::{Event, Watcher};

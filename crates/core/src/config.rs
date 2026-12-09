@@ -14,6 +14,14 @@ pub struct Rule {
     pub targets: Vec<String>,
 }
 
+/// Âm lượng đã nhớ của một ứng dụng (macOS: âm lượng từng ứng dụng mất khi app phát hoặc Switch Sound khởi động lại).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct AppLevel {
+    pub percent: u32,
+    #[serde(default)]
+    pub muted: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
     #[serde(default)]
@@ -48,6 +56,9 @@ pub struct Config {
     /// Thanh bên cửa sổ chính đang thu nhỏ (chỉ hiện icon).
     #[serde(default)]
     pub sidebar_collapsed: bool,
+    /// Âm lượng đã nhớ theo khoá ứng dụng (xem [`app_key`]). Chỉ chứa mức khác mặc định (100%, có tiếng).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub app_levels: std::collections::BTreeMap<String, AppLevel>,
 }
 
 /// Cấu hình AI API.
@@ -147,7 +158,7 @@ fn yes() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None, ai: AiSettings::default(), sidebar_collapsed: false }
+        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None, ai: AiSettings::default(), sidebar_collapsed: false, app_levels: Default::default() }
     }
 }
 
@@ -202,11 +213,43 @@ impl Config {
     pub fn remove_rule(&mut self, app: &str) {
         self.rules.retain(|r| r.app != app);
     }
+
+    pub fn app_level(&self, app: &str) -> Option<AppLevel> {
+        self.app_levels.get(app).copied()
+    }
+
+    /// Nhớ mức âm lượng của ứng dụng; mức mặc định (100%, có tiếng) thì bỏ nhớ. Trả `true` nếu cấu hình đổi.
+    pub fn set_app_level(&mut self, app: &str, percent: u32, muted: bool) -> bool {
+        let level = AppLevel { percent, muted };
+        if percent == 100 && !muted {
+            self.app_levels.remove(app).is_some()
+        } else {
+            self.app_levels.insert(app.to_string(), level) != Some(level)
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_levels_keep_only_non_default() {
+        let mut c = Config::default();
+        assert!(!c.set_app_level("chrome", 100, false), "mức mặc định: không có gì để nhớ");
+        assert!(c.set_app_level("chrome", 40, false));
+        assert!(!c.set_app_level("chrome", 40, false), "không đổi thì không cần lưu");
+        assert!(c.set_app_level("zalo", 100, true));
+        assert_eq!(c.app_level("chrome"), Some(AppLevel { percent: 40, muted: false }));
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.app_levels, c.app_levels);
+        assert!(c.set_app_level("chrome", 100, false));
+        assert_eq!(c.app_level("chrome"), None);
+        // Cấu hình cũ không có trường này vẫn đọc được, và cấu hình rỗng không ghi trường này ra.
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert!(old.app_levels.is_empty());
+        assert!(!serde_json::to_string(&old).unwrap().contains("app_levels"));
+    }
 
     #[test]
     fn rules_crud_and_json() {

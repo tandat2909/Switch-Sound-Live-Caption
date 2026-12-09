@@ -2,7 +2,7 @@
 
 Trạng thái: **đã làm, đã chạy trên máy Mac** (Apple Silicon, macOS 26): người dùng xác nhận dùng được. Kế hoạch viết ngày 2026-12-09, dựa trên commit `bcc4404`.
 
-Quyết định cho các câu hỏi mở: cho tới 150% (kẹp mẫu trong [-1, 1]); chưa nhớ mức sau khi khởi động lại;
+Quyết định cho các câu hỏi mở: cho tới 150% (kẹp mẫu trong [-1, 1]); có nhớ mức theo ứng dụng trong `config.json` (`Config::app_levels`, app GUI áp lại khi ứng dụng phát lại / khi mở lại);
 thanh âm lượng của thiết bị không chỉnh được (HDMI) được làm mờ, chỉ riêng macOS
 (`AudioBackend::fixed_volume_devices`, mặc định rỗng nên Linux / Windows không đổi).
 
