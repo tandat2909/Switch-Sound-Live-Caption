@@ -114,7 +114,10 @@ pub fn apply_snapshot(ui: &AppWindow, snap: Snapshot) {
     sync_groups(&ui.get_groups(), groups);
     sync(&ui.get_apps(), apps, |a| a.stream.to_string().into());
     captions::auto_open(ui);
-    captions::follow_tracks();
+    {
+        let live: std::collections::HashSet<u32> = streams.iter().map(|s| s.index).collect();
+        captions::follow_tracks(&live);
+    }
     sync(&ui.get_devices(), devs, |d| d.name.clone());
     sync(&ui.get_rules(), rules, |r| r.app.clone());
     ui.set_fallback(config.fallback_to_speaker);
