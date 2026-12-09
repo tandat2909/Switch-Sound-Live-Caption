@@ -70,6 +70,12 @@ fn load(id: &str) -> Result<Arc<OfflineRecognizer>, String> {
 }
 
 pub(crate) fn vad() -> Result<VoiceActivityDetector, String> {
+    vad_with(MIN_SILENCE, MAX_SPEECH)
+}
+
+/// VAD với ngưỡng riêng: `min_silence` (giây im lặng để chốt câu), `max_speech` (câu dài hơn thì VAD
+/// tự cắt ở chỗ giọng yếu nhất gần đó).
+pub(crate) fn vad_with(min_silence: f32, max_speech: f32) -> Result<VoiceActivityDetector, String> {
     let path = models::silero_onnx_path();
     if !path.exists() {
         return Err(t!("thiếu model VAD silero_vad.onnx"));
@@ -78,10 +84,10 @@ pub(crate) fn vad() -> Result<VoiceActivityDetector, String> {
         silero_vad: SileroVadModelConfig {
             model: Some(path.to_string_lossy().into_owned()),
             threshold: 0.5,
-            min_silence_duration: MIN_SILENCE,
+            min_silence_duration: min_silence,
             min_speech_duration: 0.2,
             window_size: WINDOW as i32,
-            max_speech_duration: MAX_SPEECH,
+            max_speech_duration: max_speech,
         },
         sample_rate: SAMPLE_RATE as i32,
         num_threads: 1,

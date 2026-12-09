@@ -15,6 +15,11 @@ use crate::SAMPLE_RATE;
 const WINDOW: usize = 512;
 /// Đoạn ngắn hơn 0.3 s không gửi (tiếng động, ho…).
 const MIN_SEND: usize = SAMPLE_RATE as usize * 3 / 10;
+/// Khoảng lặng để chốt câu. Ngắn hơn engine offline (0,5 s): qua API không có chữ tạm, người nói nhanh
+/// thường chỉ ngừng 0,3–0,4 s giữa câu; với 0,5 s, cả đoạn dồn tới giới hạn dưới mới bị cắt.
+const MIN_SILENCE: f32 = 0.3;
+/// Câu dài hơn thì VAD tự cắt (ở chỗ giọng yếu nhất). 8 s: chữ hiện đều, không chờ 20 s như engine offline.
+const MAX_SPEECH: f32 = 8.0;
 
 struct Job {
     samples: Vec<f32>,
@@ -35,7 +40,7 @@ pub struct ApiEngine {
 
 impl ApiEngine {
     pub fn new(endpoint: Endpoint, lang: Option<String>) -> Result<Self, String> {
-        let vad = crate::offline::vad()?;
+        let vad = crate::offline::vad_with(MIN_SILENCE, MAX_SPEECH)?;
         let (jtx, jrx) = mpsc::channel::<Job>();
         let (rtx, rrx) = mpsc::channel::<AsrEvent>();
         // Luồng gửi API: kết thúc khi ApiEngine bị huỷ (kênh jobs đóng).
