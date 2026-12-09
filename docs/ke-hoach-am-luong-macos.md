@@ -1,6 +1,6 @@
 # Kế hoạch: âm lượng / tắt tiếng từng ứng dụng trên macOS (dùng `gain` của process tap)
 
-Trạng thái: **đã viết code** (nhánh `feat/macos-app-volume`), chờ nghe thử trên máy Mac. Kế hoạch viết ngày 2026-12-09, dựa trên commit `bcc4404`.
+Trạng thái: **đã làm, đã chạy trên máy Mac** (Apple Silicon, macOS 26): người dùng xác nhận dùng được. Kế hoạch viết ngày 2026-12-09, dựa trên commit `bcc4404`.
 
 Quyết định cho các câu hỏi mở: cho tới 150% (kẹp mẫu trong [-1, 1]); chưa nhớ mức sau khi khởi động lại;
 thanh âm lượng của thiết bị không chỉnh được (HDMI) được làm mờ, chỉ riêng macOS
