@@ -13,6 +13,8 @@ và **làm phụ đề trực tiếp chạy hoàn toàn trên máy** (nhận d�
 - Icon khay hệ thống với popup chuyển nhanh.
 - **Phụ đề trực tiếp** cho từng nguồn, mỗi nguồn một cửa sổ; **phụ đề nổi** trên màn hình (như Live Caption);
   sao chép và lưu `.txt` / `.srt` kèm thời gian.
+- **Lịch sử phụ đề**: mỗi lần bật phụ đề là một phiên, câu gốc và bản dịch lưu vào SQLite trên máy
+  (`~/.local/share/switch-sound/history.db`); xem dạng hội thoại, tìm kiếm, xuất `.md`, xoá phiên.
 - Nhận dạng: Zipformer streaming (sherpa-onnx, CPU) hoặc Whisper (whisper.cpp, CPU hoặc **GPU mọi hãng qua Vulkan**).
 - Dịch: Opus-MT / M2M100 qua CTranslate2. Model tải về khi dùng lần đầu; có trang quản lý và thêm model riêng.
 - **AI API (tuỳ chọn, gửi dữ liệu ra ngoài)**: kết nối OpenAI, Claude, Gemini, OpenRouter, Groq, Ollama, LM Studio…

@@ -24,6 +24,8 @@ struct Entry {
     last_index: Option<usize>,
     /// Số dòng cũ đã bỏ khỏi giao diện (chỉ giữ MAX_UI_LINES dòng cuối; bản ghi đầy đủ vẫn ở Session).
     dropped: usize,
+    /// Phiên trong lịch sử (SQLite), tạo khi có câu đầu tiên; xoá phụ đề thì sang phiên mới.
+    hist: Option<i64>,
 }
 
 /// Số dòng phụ đề tối đa giữ trong cửa sổ, để phiên chạy nhiều giờ không làm RAM / giao diện phình ra.
@@ -182,6 +184,9 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
         with(stream, |e| {
             e.window.set_translate_index(i);
             e.session.set_translate(code.clone());
+            if let Some(h) = e.hist {
+                crate::history_page::translate_to(h, code.as_deref());
+            }
         });
         let mut c = cfg.lock().unwrap();
         c.caption_translate = code;
@@ -229,6 +234,10 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
             let Some(e) = o.get_mut(&stream) else { return };
             e.session.clear();
             e.dropped = 0;
+            // Bản ghi bắt đầu lại từ câu 0: phiên lịch sử mới.
+            if let Some(h) = e.hist.take() {
+                crate::history_page::end(h);
+            }
             l.set_vec(Vec::new());
             e.window.set_line_count(0);
             e.window.set_partial("".into());
@@ -240,6 +249,9 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
     window.window().on_close_requested(move || {
         let _ = slint::invoke_from_event_loop(move || {
             let removed = OPEN.with(|o| o.borrow_mut().remove(&stream));
+            if let Some(h) = removed.as_ref().and_then(|e| e.hist) {
+                crate::history_page::end(h);
+            }
             if let Some(Some(ov)) = removed.map(|e| e.overlay) {
                 let _ = ov.window.hide();
             }
@@ -251,7 +263,15 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
         eprintln!("không hiện được cửa sổ phụ đề: {e}");
     }
     OPEN.with(|o| {
-        o.borrow_mut().insert(stream, Entry { window, session, overlay: None, last_final: String::new(), last_index: None, dropped: 0 })
+        o.borrow_mut().insert(stream, Entry {
+            window,
+            session,
+            overlay: None,
+            last_final: String::new(),
+            last_index: None,
+            dropped: 0,
+            hist: None,
+        })
     });
 }
 
@@ -518,8 +538,36 @@ fn apply_stream(stream: u32, ev: SessionEvent) {
                 ov.window.set_text(e.last_final.as_str().into());
             }
         }
+        record(e, &ev);
         apply(e, ev);
     });
+}
+
+/// Ghi câu / bản dịch vào lịch sử (SQLite). Phiên được tạo khi có câu đầu tiên.
+fn record(e: &mut Entry, ev: &SessionEvent) {
+    match ev {
+        SessionEvent::Line { index, line, .. } => {
+            if e.hist.is_none() {
+                let w = &e.window;
+                // Tên model (không kèm "chưa tải" / "CPU/GPU" như trong danh sách chọn).
+                let model = catalog::speech_models()
+                    .get(w.get_model_index().max(0) as usize)
+                    .map(|m| m.label.clone())
+                    .unwrap_or_default();
+                let tgt = translate_code(w.get_translate_index());
+                e.hist = crate::history_page::begin(&w.get_source_name(), &model, tgt.as_deref(), line.start);
+            }
+            if let Some(h) = e.hist {
+                crate::history_page::line(h, *index, line);
+            }
+        }
+        SessionEvent::Translation { index, text, failed } => {
+            if let Some(h) = e.hist {
+                crate::history_page::translation(h, *index, text, *failed);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn apply(e: &mut Entry, ev: SessionEvent) {

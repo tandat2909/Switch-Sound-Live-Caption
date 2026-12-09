@@ -14,6 +14,7 @@ pub mod asr;
 pub mod capture;
 pub mod download;
 pub mod gpu;
+pub mod history;
 pub mod models;
 pub mod offline;
 pub mod realtime_stt;
