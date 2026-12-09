@@ -9,10 +9,14 @@
   3. Gom 4 file .exe + DLL đi kèm + giấy phép + icon vào dist\switch-sound-windows-x64\.
   4. Nén thành dist\switch-sound-<version>-windows-x64.zip (bản chạy không cần cài).
   5. Tạo trình cài đặt dist\switch-sound-<version>-windows-x64-setup.exe bằng NSIS.
+  6. (-Cuda) Gói CUDA tải thêm dist\switch-sound-cuda-<version>-windows-x64.zip: switch-sound-whisper-cuda.exe
+     + cudart / cuBLAS. Người dùng có card NVIDIA giải nén vào %LOCALAPPDATA%\switch-sound\cuda\ (hoặc cạnh
+     switch-sound-gui.exe); app tự dùng bản CUDA khi chạy GPU. Cần CUDA Toolkit (winget install Nvidia.CUDA).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
   powershell -ExecutionPolicy Bypass -File .\build-windows.ps1 -Jobs 4 -SkipInstaller
+  powershell -ExecutionPolicy Bypass -File .\build-windows.ps1 -SkipInstaller -Cuda
 #>
 [CmdletBinding()]
 param(
@@ -21,7 +25,9 @@ param(
     # Không tạo trình cài đặt NSIS (chỉ thư mục + .zip).
     [switch]$SkipInstaller,
     # Không build lại, chỉ gom file và đóng gói từ target\release có sẵn.
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    # Build thêm gói CUDA tải riêng (Whisper chạy CUDA trên card NVIDIA). Cần CUDA Toolkit.
+    [switch]$Cuda
 )
 
 $ErrorActionPreference = 'Stop'
@@ -118,6 +124,17 @@ if (-not $SkipInstaller) {
     }
 }
 
+# CUDA Toolkit: chỉ cần cho gói CUDA (-Cuda).
+if ($Cuda) {
+    if (-not $env:CUDA_PATH) { $env:CUDA_PATH = [Environment]::GetEnvironmentVariable('CUDA_PATH', 'Machine') }
+    if (-not $env:CUDA_PATH -or -not (Test-Path (Join-Path $env:CUDA_PATH 'bin\nvcc.exe'))) {
+        $missing += 'CUDA Toolkit (gói CUDA): winget install Nvidia.CUDA   rồi mở lại PowerShell'
+    } else {
+        $env:Path = (Join-Path $env:CUDA_PATH 'bin') + ';' + $env:Path
+        Write-Host "  CUDA        : $env:CUDA_PATH"
+    }
+}
+
 if ($missing.Count -gt 0) {
     Write-Host ''
     Write-Host 'Thiếu công cụ:' -ForegroundColor Red
@@ -186,6 +203,25 @@ if (-not $NoBuild) {
         $env:RUSTFLAGS = $oldFlags
         $env:CARGO_TARGET_DIR = $targetDir
     }
+
+    if ($Cuda) {
+        # Whisper bản CUDA (có cả backend Vulkan), thư mục build riêng vì cờ khác bản thường.
+        # Kiến trúc GPU (CMake đọc biến CUDAARCHS): mã máy cho Turing (GTX 16 / RTX 20 / Quadro T),
+        # Ampere (RTX 30), Ada (RTX 40), Blackwell (RTX 50), thêm PTX 7.5 để card khác từ 7.5 trở lên
+        # tự biên dịch lúc chạy. CUDA 13 không còn hỗ trợ card dưới 7.5.
+        Write-Step 'cargo build --release -p switch-sound-whisper --features cuda'
+        if (-not $env:CUDAARCHS) { $env:CUDAARCHS = '75-virtual;75-real;86-real;89-real;120-real' }
+        $env:CARGO_TARGET_DIR = "$targetDir-cuda"
+        try {
+            $cuArgs = @('build', '--release', '-p', 'switch-sound-whisper', '--features', 'cuda')
+            if ($Jobs -gt 0) { $cuArgs += @('-j', "$Jobs") }
+            & cargo @cuArgs
+            if ($LASTEXITCODE -ne 0) { throw "cargo build switch-sound-whisper (cuda) lỗi (mã $LASTEXITCODE)" }
+            Copy-Item (Join-Path "$targetDir-cuda" 'release\switch-sound-whisper.exe') (Join-Path $release 'switch-sound-whisper-cuda.exe') -Force
+        } finally {
+            $env:CARGO_TARGET_DIR = $targetDir
+        }
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -240,6 +276,34 @@ if (-not $SkipInstaller) {
     Write-Step "Tạo trình cài đặt $setup"
     & $makensis /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSRCDIR=$out" "/DOUTFILE=$setup" 'packaging\windows\switch-sound.nsi'
     if ($LASTEXITCODE -ne 0) { throw "makensis lỗi (mã $LASTEXITCODE)" }
+}
+
+# ---------------------------------------------------------------------------
+# 6. Gói CUDA tải thêm
+# ---------------------------------------------------------------------------
+if ($Cuda) {
+    $cudaOut = Join-Path $dist 'switch-sound-cuda-windows-x64'
+    Write-Step "Gói CUDA: $cudaOut"
+    if (Test-Path $cudaOut) { Remove-Item -Recurse -Force $cudaOut }
+    New-Item -ItemType Directory -Force -Path $cudaOut | Out-Null
+    $cudaExe = Join-Path $release 'switch-sound-whisper-cuda.exe'
+    if (-not (Test-Path $cudaExe)) { throw "Không thấy $cudaExe (build CUDA chưa xong?)" }
+    Copy-Item $cudaExe $cudaOut
+    # Runtime CUDA mà exe cần (driver nvcuda.dll thì máy có card NVIDIA nào cũng có sẵn).
+    # CUDA 13 để DLL trong bin\x64, bản cũ hơn trong bin.
+    $cudaBin = @('bin\x64', 'bin') | ForEach-Object { Join-Path $env:CUDA_PATH $_ } | Where-Object { Test-Path (Join-Path $_ 'cudart64_*.dll') } | Select-Object -First 1
+    foreach ($pat in 'cudart64_*.dll', 'cublas64_*.dll', 'cublasLt64_*.dll') {
+        $dll = Get-ChildItem -Path $cudaBin -Filter $pat | Select-Object -First 1
+        if (-not $dll) { throw "Không thấy $pat trong $cudaBin" }
+        Copy-Item $dll.FullName $cudaOut
+        Write-Host "  + $($dll.Name)"
+    }
+    Copy-Item 'LICENSE' (Join-Path $cudaOut 'LICENSE.txt')
+    Copy-Item (Join-Path $env:CUDA_PATH 'EULA.txt') (Join-Path $cudaOut 'CUDA-EULA.txt') -ErrorAction SilentlyContinue
+    $cudaZip = Join-Path $dist "switch-sound-cuda-$version-windows-x64.zip"
+    if (Test-Path $cudaZip) { Remove-Item -Force $cudaZip }
+    Compress-Archive -Path (Join-Path $cudaOut '*') -DestinationPath $cudaZip
+    Write-Host "  Giải nén vào %LOCALAPPDATA%\switch-sound\cuda\ (hoặc cạnh switch-sound-gui.exe)."
 }
 
 Write-Step 'Xong'

@@ -53,10 +53,21 @@ pub fn apply_compute(config: &SharedConfig) {
     asr::set_compute(Compute { threads, provider: if gpu { "gpu".into() } else { "cpu".into() }, gpu_device });
 }
 
-/// Card tự chọn khi người dùng để "Tự động": card rời trước, không có thì card đầu tiên
-/// (cùng quy tắc với `switch-sound-whisper`).
+/// Card tự chọn khi người dùng để "Tự động": card rời chạy Vulkan, rồi CUDA, rồi card đầu tiên
+/// (cùng quy tắc và lý do với `auto_gpu` của `switch-sound-whisper`).
 fn auto_gpu(list: &[WhisperGpu]) -> Option<&WhisperGpu> {
-    list.iter().find(|g| g.discrete).or(list.first())
+    list.iter()
+        .find(|g| g.discrete && !g.cuda)
+        .or_else(|| list.iter().find(|g| g.cuda))
+        .or(list.first())
+}
+
+fn gpu_ready(g: &WhisperGpu) -> String {
+    if g.cuda {
+        t!("CUDA sẵn sàng")
+    } else {
+        t!("Vulkan sẵn sàng")
+    }
 }
 
 fn gpu_kind(g: &WhisperGpu) -> String {
@@ -72,15 +83,15 @@ fn gpu_kind(g: &WhisperGpu) -> String {
 fn gpu_rows(selected: Option<&str>) -> (Vec<GpuRow>, bool) {
     let loader = gpu::vulkan_loader();
     if let Some(list) = WHISPER_GPUS.get().filter(|l| loader && !l.is_empty()) {
-        let ready = t!("Vulkan sẵn sàng");
-        // Tên đã lưu không còn trong danh sách (card bị tháo) thì coi như "Tự động".
+        // Tên đã lưu không còn trong danh sách (card bị tháo, gỡ gói CUDA) thì coi như "Tự động".
         let selected = selected.filter(|s| list.iter().any(|g| g.name == *s));
+        let auto = auto_gpu(list);
         let mut rows = vec![GpuRow {
             id: "".into(),
             name: t!("Tự động").into(),
             ok: true,
-            status: ready.clone().into(),
-            note: auto_gpu(list).map(|g| format!("→ {}", g.name)).unwrap_or_default().into(),
+            status: auto.map(gpu_ready).unwrap_or_default().into(),
+            note: auto.map(|g| format!("→ {}", g.name)).unwrap_or_default().into(),
             selectable: true,
             selected: selected.is_none(),
         }];
@@ -88,7 +99,7 @@ fn gpu_rows(selected: Option<&str>) -> (Vec<GpuRow>, bool) {
             id: g.name.as_str().into(),
             name: g.name.as_str().into(),
             ok: true,
-            status: ready.clone().into(),
+            status: gpu_ready(g).into(),
             note: gpu_kind(g).into(),
             selectable: true,
             selected: selected == Some(g.name.as_str()),

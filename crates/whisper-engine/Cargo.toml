@@ -10,6 +10,11 @@ description = "Tiến trình nhận dạng Whisper (whisper.cpp, CPU hoặc GPU 
 name = "switch-sound-whisper"
 path = "src/main.rs"
 
+[features]
+# Bản CUDA (card NVIDIA): build riêng thành switch-sound-whisper-cuda.exe, phát hành dạng gói tải thêm
+# (kèm cudart / cuBLAS). Cần CUDA Toolkit khi build. Xem build-windows.ps1 -Cuda.
+cuda = ["whisper-rs/cuda"]
+
 [dependencies]
 serde_json.workspace = true
 switch-sound-core.workspace = true

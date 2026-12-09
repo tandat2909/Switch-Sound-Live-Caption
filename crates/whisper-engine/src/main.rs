@@ -12,8 +12,10 @@
 //! Tham số: --model <ggml.bin> --vad <ggml-silero.bin> [--gpu] [--gpu-device N] [--threads N] [--lang xx|auto]
 //!
 //! `--list-gpus`: in các GPU whisper.cpp dùng được (mỗi dòng một JSON) rồi thoát, không nạp model:
-//!   {"t":"gpu","index":0,"name":"Intel(R) UHD Graphics 630","discrete":false}
-//! `index` là số truyền cho `--gpu-device`. Không có `--gpu-device` thì tự chọn (ưu tiên card rời).
+//!   {"t":"gpu","index":0,"name":"Intel(R) UHD Graphics 630 · Vulkan","discrete":false,"cuda":false}
+//! `index` là số truyền cho `--gpu-device`. Không có `--gpu-device` thì tự chọn (xem `auto_gpu`).
+//!
+//! Bản `--features cuda` (switch-sound-whisper-cuda) có cả backend CUDA lẫn Vulkan.
 
 use std::io::{Read, Write};
 use std::sync::mpsc;
@@ -79,9 +81,13 @@ fn args() -> Args {
 struct Gpu {
     /// Chỉ số theo cách đếm của whisper.cpp (`whisper_backend_init_gpu`): chỉ đếm thiết bị GPU / IGPU.
     index: i32,
+    /// "Tên card · backend", VD "Quadro T2000 · CUDA". Bản CUDA có cả backend Vulkan nên một card
+    /// NVIDIA hiện hai lần; thêm backend để phân biệt.
     name: String,
     /// Card rời (GPU) hay tích hợp (IGPU).
     discrete: bool,
+    /// Backend CUDA (chỉ có trong bản build `--features cuda`).
+    cuda: bool,
 }
 
 /// Các GPU whisper.cpp dùng được, đánh số đúng như `WhisperContextParameters::gpu_device`.
@@ -99,26 +105,37 @@ fn gpus() -> Vec<Gpu> {
             if ty != gpu && ty != igpu {
                 continue;
             }
-            let name = std::ffi::CStr::from_ptr(sys::ggml_backend_dev_description(dev)).to_string_lossy().into_owned();
-            out.push(Gpu { index: out.len() as i32, name, discrete: ty == gpu });
+            let desc = std::ffi::CStr::from_ptr(sys::ggml_backend_dev_description(dev)).to_string_lossy().into_owned();
+            // Tên thiết bị ggml: "CUDA0", "Vulkan1", "MTL0"... -> phần chữ là backend.
+            let dev_name = std::ffi::CStr::from_ptr(sys::ggml_backend_dev_name(dev)).to_string_lossy().into_owned();
+            let backend = dev_name.trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
+            let cuda = backend == "CUDA";
+            let name = if backend.is_empty() { desc } else { format!("{desc} · {backend}") };
+            out.push(Gpu { index: out.len() as i32, name, discrete: ty == gpu, cuda });
         }
     }
     out
 }
 
-/// Tự chọn GPU: ưu tiên card rời hơn card tích hợp.
+/// Tự chọn GPU: card rời chạy Vulkan, rồi CUDA, rồi card đầu tiên (card tích hợp).
 ///
 /// whisper.cpp mặc định lấy GPU đầu tiên theo thứ tự Vulkan trả về; laptop có cả Intel UHD lẫn
 /// NVIDIA thì Intel thường đứng trước, nên Whisper chạy trên card tích hợp (có khi chậm hơn cả CPU).
+/// Vulkan đứng trước CUDA vì đo trên Quadro T2000 (Windows, driver WDDM), 55 s âm thanh: small
+/// Vulkan 9 s / CUDA 22 s, large-v3-turbo Q5 Vulkan 24 s / CUDA 44 s. CUDA vẫn chọn tay được.
 fn auto_gpu(list: &[Gpu]) -> i32 {
-    list.iter().find(|g| g.discrete).or(list.first()).map_or(0, |g| g.index)
+    list.iter()
+        .find(|g| g.discrete && !g.cuda)
+        .or_else(|| list.iter().find(|g| g.cuda))
+        .or(list.first())
+        .map_or(0, |g| g.index)
 }
 
 fn main() {
     i18n::init_from_env();
     if std::env::args().any(|x| x == "--list-gpus") {
         for g in gpus() {
-            emit(json!({"t": "gpu", "index": g.index, "name": g.name, "discrete": g.discrete}));
+            emit(json!({"t": "gpu", "index": g.index, "name": g.name, "discrete": g.discrete, "cuda": g.cuda}));
         }
         return;
     }

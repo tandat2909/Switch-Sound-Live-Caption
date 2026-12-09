@@ -21,20 +21,37 @@ fn binary() -> PathBuf {
     PathBuf::from("switch-sound-whisper")
 }
 
-/// Một GPU whisper.cpp dùng được (theo `switch-sound-whisper --list-gpus`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct WhisperGpu {
-    /// Số truyền cho `--gpu-device`.
-    pub index: i32,
-    pub name: String,
-    /// Card rời (true) hay tích hợp (false).
-    pub discrete: bool,
+/// Thư mục gói CUDA tải thêm (switch-sound-whisper-cuda + cudart / cuBLAS): `<dữ liệu>/switch-sound/cuda`.
+pub fn cuda_dir() -> PathBuf {
+    crate::models::models_dir().parent().map(|p| p.join("cuda")).unwrap_or_else(|| PathBuf::from("cuda"))
 }
 
-/// Hỏi tiến trình Whisper các GPU nó dùng được (khởi tạo Vulkan, khoảng dưới một giây; không nạp model).
-/// Lỗi / không có GPU thì trả danh sách rỗng. Gọi ở luồng nền.
-pub fn list_gpus() -> Vec<WhisperGpu> {
-    let mut cmd = Command::new(binary());
+/// Bản Whisper chạy CUDA (card NVIDIA), nếu đã có: cạnh file chạy (bản dev / portable tự kèm) hoặc
+/// trong gói CUDA tải thêm. Chỉ Windows / Linux; bản này có cả backend Vulkan nên thay được bản thường
+/// khi chạy GPU. Không có driver NVIDIA (`nvcuda.dll` / `libcuda.so.1`) thì bỏ qua: bản CUDA không chạy được.
+pub fn cuda_binary() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") || !crate::gpu::nvidia_driver() {
+        return None;
+    }
+    let name = format!("switch-sound-whisper-cuda{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe().ok().map(|e| e.with_file_name(&name));
+    beside.into_iter().chain([cuda_dir().join(&name)]).find(|p| p.exists())
+}
+
+/// Bản CUDA không chạy được (thiếu cudart / cuBLAS, driver quá cũ): `list_gpus` phát hiện rồi bật cờ này,
+/// từ đó dùng bản thường.
+static CUDA_BROKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tiến trình cho chế độ GPU: bản CUDA nếu có và chạy được, không thì bản thường (Vulkan / Metal).
+fn gpu_binary() -> PathBuf {
+    if CUDA_BROKEN.load(std::sync::atomic::Ordering::Relaxed) {
+        return binary();
+    }
+    cuda_binary().unwrap_or_else(binary)
+}
+
+fn query_gpus(exe: PathBuf) -> Vec<WhisperGpu> {
+    let mut cmd = Command::new(exe);
     crate::no_console(&mut cmd);
     cmd.arg("--list-gpus").stdin(Stdio::null()).stderr(Stdio::null());
     let Ok(out) = cmd.output() else { return Vec::new() };
@@ -47,9 +64,36 @@ pub fn list_gpus() -> Vec<WhisperGpu> {
                 index: v["index"].as_i64()? as i32,
                 name: v["name"].as_str()?.to_string(),
                 discrete: v["discrete"].as_bool().unwrap_or(false),
+                cuda: v["cuda"].as_bool().unwrap_or(false),
             })
         })
         .collect()
+}
+
+/// Một GPU whisper.cpp dùng được (theo `switch-sound-whisper --list-gpus`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WhisperGpu {
+    /// Số truyền cho `--gpu-device`.
+    pub index: i32,
+    pub name: String,
+    /// Card rời (true) hay tích hợp (false).
+    pub discrete: bool,
+    /// Chạy bằng CUDA (bản switch-sound-whisper-cuda).
+    pub cuda: bool,
+}
+
+/// Hỏi tiến trình Whisper các GPU nó dùng được (khởi tạo Vulkan / CUDA, 1–2 s; không nạp model).
+/// Lỗi / không có GPU thì trả danh sách rỗng. Gọi ở luồng nền.
+/// Bản CUDA không chạy được (không liệt kê được card nào) thì đánh dấu hỏng và hỏi bản thường.
+pub fn list_gpus() -> Vec<WhisperGpu> {
+    if let Some(cuda) = cuda_binary() {
+        let list = query_gpus(cuda);
+        if !list.is_empty() {
+            return list;
+        }
+        CUDA_BROKEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    query_gpus(binary())
 }
 
 enum Msg {
@@ -92,7 +136,7 @@ impl WhisperEngine {
     /// `gpu`: `None` = chạy CPU; `Some(None)` = GPU tự chọn (ưu tiên card rời); `Some(Some(i))` = GPU số `i`.
     pub fn new(entry: &SpeechEntry, gpu: Option<Option<i32>>, threads: i32) -> Result<Self, String> {
         let model = entry.whisper_file().ok_or_else(|| t!("chưa tải model {}", entry.label))?;
-        let mut cmd = Command::new(binary());
+        let mut cmd = Command::new(if gpu.is_some() { gpu_binary() } else { binary() });
         crate::no_console(&mut cmd);
         cmd.env(i18n::ENV_LANG, i18n::code(i18n::lang()));
         cmd.arg("--model").arg(&model).arg("--vad").arg(vad_path());

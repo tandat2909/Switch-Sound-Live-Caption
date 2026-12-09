@@ -108,6 +108,27 @@ pub fn vulkan_loader() -> bool {
         .any(|p| Path::new(p).exists())
 }
 
+/// Có driver NVIDIA (thư viện CUDA driver API) để chạy bản Whisper CUDA không.
+#[cfg(windows)]
+pub fn nvidia_driver() -> bool {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    Path::new(&root).join("System32").join("nvcuda.dll").exists()
+}
+
+/// Có driver NVIDIA (thư viện CUDA driver API) để chạy bản Whisper CUDA không.
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn nvidia_driver() -> bool {
+    ["/usr/lib/x86_64-linux-gnu/libcuda.so.1", "/usr/lib/libcuda.so.1", "/usr/lib64/libcuda.so.1"]
+        .iter()
+        .any(|p| Path::new(p).exists())
+}
+
+/// macOS không có CUDA.
+#[cfg(target_os = "macos")]
+pub fn nvidia_driver() -> bool {
+    false
+}
+
 pub fn any_vulkan_gpu() -> bool {
     vulkan_loader() && detect().iter().any(|g| g.vulkan)
 }
