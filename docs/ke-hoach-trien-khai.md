@@ -1,8 +1,11 @@
 # Kế hoạch triển khai: đa nền tảng, AI API, đa ngôn ngữ
 
-> Cập nhật: 2026-12-09 · Trạng thái: **đã triển khai đủ các giai đoạn** (PR #1–#10 trên GitHub).
-> Linux: đã build và chạy thử. Windows (mục 1.5) và macOS (mục 6): đã viết code và kiểm tra biên dịch chéo,
-> **còn phải build và kiểm tra trên máy Windows / máy Mac thật** theo danh sách trong README.
+> Cập nhật: 2026-12-09 · Trạng thái: **đã viết code đủ các giai đoạn** (PR #1–#23 trên GitHub).
+> - **Linux**: đã build và chạy thử.
+> - **macOS** (mục 6): **đã build và chạy trên máy Mac thật** (Apple Silicon, macOS 26): `.app` + `.dmg`, giao diện,
+>   chuyển ứng dụng ra 1 / 2 thiết bị, phụ đề, âm lượng từng ứng dụng. Chưa build bản universal / Intel.
+> - **Windows** (mục 1.5): code Rust của dự án **biên dịch được trên máy Windows thật** (nhánh `fix/windows-build`);
+>   **chưa ra đủ 4 file `.exe`, chưa chạy thử**.
 
 Ba mục lớn:
 
@@ -84,7 +87,11 @@ trait MediaInfo { fn sessions(&self) -> Vec<MediaSession>; }                    
 
 ### 1.5 Tiến độ Windows (giai đoạn 4)
 
-> Cập nhật 2026-12-09. Code đã viết trên nhánh `feat/windows` (PR #8) và `feat/windows-multidevice` (phát ra nhiều thiết bị); **chưa build / chạy trên máy Windows thật**.
+> Cập nhật 2026-12-09. Code đã viết (PR #8, #12). Trên máy Windows thật (Windows 11, MSVC, nhánh `fix/windows-build`):
+> code Rust của dự án (core, caption, app, cli) **biên dịch được**, đã có `switch-sound-gui.exe` và `switch-sound.exe`;
+> **chưa ra `switch-sound-translate.exe` / `switch-sound-whisper.exe`, chưa chạy thử app**. Ba vấn đề build đã gặp:
+> đường dẫn quá 260 ký tự (sửa: thư mục build ngắn + CMake dùng Ninja), lệch runtime C `/MT` – `/MD` khi link tiến trình
+> dịch (sửa: build riêng với `crt-static`, chưa kiểm chứng), cảnh báo `LNK4098` (chưa xử lý).
 
 | Phần | File | Trạng thái |
 |---|---|---|
@@ -275,7 +282,7 @@ Bật: Cài đặt > AI API > kết nối OpenAI > "Dùng AI cho" > "Nhận dạ
 | 3 | AI nhận dạng giọng nói: theo câu, rồi realtime — **xong**: theo câu (VAD + `/audio/transcriptions`, PR #6); realtime qua WebSocket cho **OpenAI Realtime** (`crates/ai/src/realtime.rs`, engine `ApiRealtime` / model ảo `ai-realtime`, mục 2.5). *Chưa thử với OpenAI thật* (chỉ test với máy chủ giả); Gemini Live **chưa làm** | 1 tuần |
 | 3.5 | AI tóm tắt: nhận diện loại nội dung, checklist / việc cần làm, yêu cầu tự do, lưu `.md` — **xong** (PR #6) | 1 tuần |
 | 4 | **Windows**: backend WASAPI, process loopback, SMTC, trình cài đặt (NSIS) — **đã viết code** (PR #8); phát ra nhiều thiết bị (thu lại + phát lại, đỗ bản gốc vào VB-Cable nếu có) — **đã viết code** (nhánh `feat/windows-multidevice`); *chờ kiểm tra trên máy Windows (mục 1.5)* | 1,5–2 tuần |
-| 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký ad-hoc — **đã viết code** (PR #10), *chờ build và kiểm tra trên máy Mac (mục 6)* | 2 tuần |
+| 5 | **macOS** (trên máy Mac): backend CoreAudio + Process Tap, `.app`/`.dmg`, quyền ghi âm, ký ad-hoc — **đã build và chạy trên máy Mac thật** (PR #10, #20–#23; mục 6.0); còn bản universal / Intel | 2 tuần |
 
 Lý do sắp xếp:
 
@@ -303,7 +310,23 @@ Lý do sắp xếp:
 
 ## 6. Trạng thái giai đoạn 5 (macOS)
 
-> Cập nhật 2026-12-09. Code đã viết trên Linux; chưa build / chạy trên máy Mac thật.
+> Cập nhật 2026-12-09. Đã build và chạy trên máy Mac thật (Mac mini Apple Silicon, macOS 26.6.2).
+
+### 6.0 Kết quả trên máy thật
+
+| Hạng mục | Kết quả |
+|---|---|
+| `./build-macos.sh --arch arm64` | Qua, không cảnh báo: `Switch Sound.app` + `.dmg` 25 MB, ký ad-hoc hợp lệ. Lần đầu lỗi link `___isPlatformVersionAtLeast` (ggml-metal) → thêm `libclang_rt.osx` trong `crates/whisper-engine/build.rs` (PR #20) |
+| Unit test trên Mac | 110 test qua (`ai` 40, `core` 42, `caption` 14, `app` 14) |
+| Giao diện | Cửa sổ chính, icon thanh menu, popup khay, các trang và tab Cài đặt hiển thị đúng; Bộ xử lý báo "Apple · Metal" |
+| Thiết bị | `list` đúng thiết bị thật (HDMI + loa máy); đổi thiết bị mặc định bằng CLI |
+| Chuyển ứng dụng | Chrome → loa máy: người dùng nghe xác nhận loa máy có tiếng, HDMI im; ra 2 thiết bị (`hdmi+loa`) tạo được route; 10 lần lặp không rò rỉ (RSS, luồng, fd), không crash report |
+| Phụ đề | Process tap + Whisper small (Metal): ra chữ tiếng Việt từ Chrome; lịch sử lưu 67 câu vào `history.db` |
+| Âm lượng / tắt tiếng từng ứng dụng | Thêm mới (PR #23, `docs/ke-hoach-am-luong-macos.md`): người dùng thử trực tiếp và xác nhận dùng được |
+| Thanh âm lượng thiết bị HDMI | Làm mờ (thiết bị không có điều khiển âm lượng) |
+
+Chưa làm / chưa thử: bản universal và Mac Intel; nhớ âm lượng từng ứng dụng qua các lần mở; `list` từ tiến trình khác
+không thấy route do `move` đang giữ; Chrome gộp mọi tab thành một luồng (giới hạn của process tap theo tiến trình).
 
 ### 6.1 Đã làm
 
