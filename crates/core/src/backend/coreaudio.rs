@@ -346,6 +346,19 @@ impl AudioBackend for CoreAudioBackend {
         }
     }
 
+    /// Thiết bị không có điều khiển âm lượng ghi được (HDMI / DisplayPort, một số DAC USB): macOS không chỉnh được.
+    fn fixed_volume_devices(&mut self) -> Result<Vec<String>> {
+        Ok(output_device_ids()?
+            .into_iter()
+            .filter(|(id, _)| {
+                !control_elements(*id, kAudioDevicePropertyVolumeScalar)
+                    .into_iter()
+                    .any(|e| sys::settable(*id, &output_addr(kAudioDevicePropertyVolumeScalar, e)))
+            })
+            .map(|(_, uid)| uid)
+            .collect())
+    }
+
     fn default_device_name(&mut self) -> Result<Option<String>> {
         let id = default_output()?;
         if id == 0 {

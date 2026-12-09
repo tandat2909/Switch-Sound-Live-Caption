@@ -3,7 +3,8 @@
 Trạng thái: **đã viết code** (nhánh `feat/macos-app-volume`), chờ nghe thử trên máy Mac. Kế hoạch viết ngày 2026-12-09, dựa trên commit `bcc4404`.
 
 Quyết định cho các câu hỏi mở: cho tới 150% (kẹp mẫu trong [-1, 1]); chưa nhớ mức sau khi khởi động lại;
-làm mờ thanh âm lượng của thiết bị không chỉnh được (HDMI) **chưa làm** (cần thêm trường cho cả ba backend).
+thanh âm lượng của thiết bị không chỉnh được (HDMI) được làm mờ, chỉ riêng macOS
+(`AudioBackend::fixed_volume_devices`, mặc định rỗng nên Linux / Windows không đổi).
 
 ## Bối cảnh
 

@@ -14,6 +14,8 @@ pub struct Snapshot {
     pub devices: Vec<Device>,
     pub streams: Vec<Stream>,
     pub config: Config,
+    /// Tên thiết bị không chỉnh được âm lượng (thanh âm lượng bị làm mờ).
+    pub fixed_volume: Vec<String>,
 }
 
 thread_local! {
@@ -40,7 +42,7 @@ pub fn init(ui: &AppWindow) {
 }
 
 pub fn apply_snapshot(ui: &AppWindow, snap: Snapshot) {
-    let Snapshot { devices, streams, config } = snap;
+    let Snapshot { devices, streams, config, fixed_volume } = snap;
     let real: Vec<&Device> = devices.iter().filter(|d| !d.is_combo()).collect();
 
     // Mỗi luồng một hàng; các luồng cùng ứng dụng đứng cạnh nhau.
@@ -85,6 +87,7 @@ pub fn apply_snapshot(ui: &AppWindow, snap: Snapshot) {
             volume: d.volume_percent as i32,
             muted: d.muted,
             count: usage.get(&d.name).copied().unwrap_or(0),
+            volume_fixed: fixed_volume.contains(&d.name),
         })
         .collect();
 
