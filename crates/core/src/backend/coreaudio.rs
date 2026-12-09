@@ -188,6 +188,17 @@ fn own_pid() -> i32 {
     std::process::id() as i32
 }
 
+/// Tiến trình khác của chính Switch Sound (GUI đang thu phụ đề, CLI đang giữ route…): chương trình
+/// nằm cùng thư mục với chương trình đang chạy. Không coi chúng là "ứng dụng đang phát".
+fn is_sibling(path: Option<&str>) -> bool {
+    static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let dir = DIR.get_or_init(|| std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())));
+    match (dir, path.map(std::path::Path::new).and_then(|p| p.parent())) {
+        (Some(d), Some(p)) => d == p,
+        _ => false,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Sự kiện
 // ---------------------------------------------------------------------------
@@ -308,6 +319,9 @@ impl AudioBackend for CoreAudioBackend {
             }
             let bundle = sys::get_string(p, &sys::global(kAudioProcessPropertyBundleID)).ok().filter(|b| !b.is_empty());
             let path = sys::process_path(pid);
+            if is_sibling(path.as_deref()) {
+                continue; // thu âm / phát lại của tiến trình Switch Sound khác (GUI, CLI)
+            }
             let pname = sys::process_name(pid);
             let binary = path
                 .as_deref()
