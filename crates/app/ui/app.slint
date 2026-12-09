@@ -2526,7 +2526,8 @@ export component AppWindow inherits Window {
     in-out property <bool> options-open;       // menu "Tuỳ chọn" ở cuối thanh bên
     in-out property <bool> lang-menu-open;     // menu con Ngôn ngữ
     property <string> lang-name: root.language == "vi" ? "Tiếng Việt" : root.language == "en" ? "English" : @tr("Tự động");
-    property <string> options-summary: (root.fallback ? @tr("Tự về loa máy: bật") : @tr("Tự về loa máy: tắt")) + " · " + root.lang-name;
+    // Ngắn để không bị cắt trong thanh bên: chỉ ngôn ngữ đang dùng.
+    property <string> options-summary: root.lang-name;
     callback toggle-sidebar();
     callback ai-detect();
     callback ai-configure(string);
