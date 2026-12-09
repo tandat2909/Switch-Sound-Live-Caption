@@ -136,10 +136,30 @@ impl WhisperEngine {
     /// `gpu`: `None` = chạy CPU; `Some(None)` = GPU tự chọn (ưu tiên card rời); `Some(Some(i))` = GPU số `i`.
     pub fn new(entry: &SpeechEntry, gpu: Option<Option<i32>>, threads: i32) -> Result<Self, String> {
         let model = entry.whisper_file().ok_or_else(|| t!("chưa tải model {}", entry.label))?;
-        let mut cmd = Command::new(if gpu.is_some() { gpu_binary() } else { binary() });
+        let exe = if gpu.is_some() { gpu_binary() } else { binary() };
+        let is_cuda = cuda_binary().is_some_and(|c| c == exe);
+        match Self::spawn(&exe, &model, gpu, threads, entry) {
+            // Bản CUDA không chạy được (thiếu cudart / cuBLAS: mã 0xc0000135, driver cũ, hết bộ nhớ card...):
+            // đánh dấu hỏng rồi chạy bản thường. Số card của bản CUDA khác bản thường nên để tự chọn.
+            Err(e) if is_cuda => {
+                CUDA_BROKEN.store(true, std::sync::atomic::Ordering::Relaxed);
+                Self::spawn(&binary(), &model, Some(None), threads, entry).map_err(|e2| format!("{e2} (CUDA: {e})"))
+            }
+            r => r,
+        }
+    }
+
+    fn spawn(
+        exe: &std::path::Path,
+        model: &std::path::Path,
+        gpu: Option<Option<i32>>,
+        threads: i32,
+        entry: &SpeechEntry,
+    ) -> Result<Self, String> {
+        let mut cmd = Command::new(exe);
         crate::no_console(&mut cmd);
         cmd.env(i18n::ENV_LANG, i18n::code(i18n::lang()));
-        cmd.arg("--model").arg(&model).arg("--vad").arg(vad_path());
+        cmd.arg("--model").arg(model).arg("--vad").arg(vad_path());
         cmd.arg("--threads").arg(threads.max(1).to_string());
         cmd.arg("--lang").arg(entry.single_lang().unwrap_or("auto"));
         if let Some(dev) = gpu {

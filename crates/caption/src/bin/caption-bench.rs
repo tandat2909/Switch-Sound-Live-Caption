@@ -156,6 +156,14 @@ fn main() {
                                 _ => {}
                             }
                         }
+                        // LIMIT=<giây>: thu đủ chừng này thì dừng (để DUMP lưu được file khi app vẫn đang phát).
+                        let limit = std::env::var("LIMIT").ok().and_then(|v| v.parse::<f32>().ok());
+                        if limit.is_some_and(|l| audio as f32 / 16000.0 >= l) {
+                            if let Some(AsrEvent::Final { text, .. }) = tr.flush() {
+                                println!("  [{:5.1}s] ✔ {text}", start.elapsed().as_secs_f32());
+                            }
+                            break;
+                        }
                     }
                     CaptureEvent::Ended(r) => {
                         if let Some(AsrEvent::Final { text, .. }) = tr.flush() {
