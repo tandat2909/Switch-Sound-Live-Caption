@@ -1,21 +1,49 @@
-//! Cửa sổ tóm tắt phụ đề bằng AI: checklist / việc cần làm / quyết định / đề xuất.
+//! Cửa sổ tóm tắt phụ đề bằng AI, dạng trò chuyện: mỗi yêu cầu (kiểu + yêu cầu riêng) là một tin,
+//! AI trả lời bằng Markdown (xem / sửa / tick việc cần làm / sao chép / lưu .md / tạo lại).
+//! Bảng "Phụ đề gốc" là ngữ cảnh của cuộc trò chuyện: tìm, sửa từng câu, xoá dòng nhiễu.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Duration;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use switch_sound_ai::summary::{self, MarkdownLabels, Summary};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use switch_sound_ai::summary::{self, Block, Preset};
 use switch_sound_caption::transcript::clock;
 use switch_sound_core::i18n::{self, Lang};
 use switch_sound_core::t;
 
 use crate::commands::SharedConfig;
-use crate::{SummaryItem, SummaryWindow};
+use crate::{CapLine, MdBlock, SumMsg, SummaryWindow};
+
+/// Một câu phụ đề làm ngữ cảnh: (giờ, nội dung).
+type Cap = (String, String);
+
+struct Msg {
+    user: bool,
+    preset: Preset,
+    /// Tin người dùng: yêu cầu riêng. Tin AI: thông báo lỗi (nếu có).
+    text: String,
+    loading: bool,
+    error: bool,
+    md: String,
+    /// Bản AI viết (để "Về bản AI viết").
+    orig: String,
+    editing: bool,
+    draft: String,
+    copied: bool,
+    footer: String,
+}
 
 struct Open {
     window: SummaryWindow,
-    /// Kết quả gần nhất (để xuất Markdown và tick checklist).
-    result: Option<Summary>,
+    msgs: Vec<Msg>,
+    /// Phụ đề đã sửa (None: dùng phụ đề đang có của cửa sổ phụ đề).
+    caps: Option<Vec<Cap>>,
+    /// Đang sửa: bản nháp (câu, vị trí trong phụ đề gốc).
+    cap_draft: Option<Vec<(Cap, usize)>>,
+    /// Dòng đang hiện trong bảng (đã lọc) -> vị trí trong bản nháp / danh sách.
+    cap_shown: Vec<usize>,
+    _tick: slint::Timer,
 }
 
 thread_local! {
@@ -31,125 +59,263 @@ fn config() -> Option<SharedConfig> {
     CONFIG.with(|c| c.borrow().clone())
 }
 
-fn kind_label(kind: &str) -> String {
-    match kind {
-        "meeting" => t!("Cuộc họp"),
-        "lecture" => t!("Bài giảng"),
-        "tutorial" => t!("Hướng dẫn"),
-        "news" => t!("Tin tức"),
-        "podcast" => t!("Podcast"),
-        _ => t!("Khác"),
+fn with<R>(stream: u32, f: impl FnOnce(&mut Open) -> R) -> Option<R> {
+    WINDOWS.with(|m| m.borrow_mut().get_mut(&stream).map(f))
+}
+
+fn preset_label(p: Preset) -> String {
+    match p {
+        Preset::Auto => t!("Tự động"),
+        Preset::Actions => t!("Việc cần làm"),
+        Preset::Steps => t!("Các bước"),
+        Preset::Points => t!("Ý chính"),
+        Preset::Email => t!("Email"),
     }
 }
 
-fn labels() -> (String, String, String, String, String) {
-    (t!("Tóm tắt phụ đề"), t!("Việc cần làm"), t!("Quyết định"), t!("Câu hỏi còn mở"), t!("Đề xuất"))
+/// Phụ đề hiện có của cửa sổ phụ đề.
+fn live_caps(stream: u32) -> Vec<Cap> {
+    crate::captions::transcript_of(stream)
+        .map(|(_, tr)| tr.lines.iter().map(|l| (clock(l.start), l.text.clone())).collect())
+        .unwrap_or_default()
 }
 
-fn markdown(s: &Summary, done: &[bool]) -> String {
-    let (a, b, c, d, e) = labels();
-    let md = summary::to_markdown(s, &MarkdownLabels { default_title: &a, checklist: &b, decisions: &c, open_questions: &d, suggestions: &e });
-    // Đánh dấu các mục đã tick.
-    let mut i = 0;
-    md.lines()
-        .map(|l| {
-            if let Some(rest) = l.strip_prefix("- [ ] ") {
-                let ticked = done.get(i).copied().unwrap_or(false);
-                i += 1;
-                if ticked { format!("- [x] {rest}") } else { l.to_string() }
-            } else {
-                l.to_string()
+/// Ngữ cảnh đang dùng: phụ đề đã sửa, nếu không thì phụ đề hiện có.
+fn context(stream: u32, o: &Open) -> Vec<Cap> {
+    o.caps.clone().unwrap_or_else(|| live_caps(stream))
+}
+
+fn blocks(md: &str) -> Vec<MdBlock> {
+    summary::parse_markdown(md)
+        .into_iter()
+        .map(|b| match b {
+            Block::Heading(t) => MdBlock { kind: "h".into(), text: t.into(), ..Default::default() },
+            Block::Para(t) => MdBlock { kind: "p".into(), text: t.into(), ..Default::default() },
+            Block::Item { mark, text } => MdBlock { kind: "li".into(), text: text.into(), mark: mark.into(), ..Default::default() },
+            Block::Todo { text, checked, line } => {
+                MdBlock { kind: "todo".into(), text: text.into(), checked, line: line as i32, ..Default::default() }
             }
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect()
 }
 
-fn show_result(w: &SummaryWindow, s: &Summary) {
-    w.set_kind_label(if s.kind.is_empty() { SharedString::default() } else { kind_label(&s.kind).into() });
-    w.set_title_text(s.title.as_str().into());
-    w.set_summary(s.summary.as_str().into());
-    let items: Vec<SummaryItem> = s
-        .checklist
+/// Dựng lại danh sách tin trên cửa sổ.
+fn render(o: &Open) {
+    let rows: Vec<SumMsg> = o
+        .msgs
         .iter()
-        .map(|it| {
-            let mut meta = Vec::new();
-            if let Some(o) = it.owner.as_deref().filter(|x| !x.is_empty()) {
-                meta.push(o.to_string());
-            }
-            if let Some(d) = it.due.as_deref().filter(|x| !x.is_empty()) {
-                meta.push(d.to_string());
-            }
-            if let Some(t) = it.time.as_deref().filter(|x| !x.is_empty()) {
-                meta.push(format!("[{t}]"));
-            }
-            SummaryItem { text: it.text.as_str().into(), meta: meta.join(" · ").into(), done: false }
+        .map(|m| SumMsg {
+            user: m.user,
+            preset: m.preset.id().into(),
+            label: preset_label(m.preset).into(),
+            text: m.text.as_str().into(),
+            loading: m.loading,
+            error: m.error,
+            blocks: ModelRc::new(VecModel::from(if m.user || m.loading || m.error { Vec::new() } else { blocks(&m.md) })),
+            edited: !m.user && m.md != m.orig,
+            editing: m.editing,
+            draft: m.draft.as_str().into(),
+            copied: m.copied,
+            footer: m.footer.as_str().into(),
         })
         .collect();
-    w.set_checklist(ModelRc::new(VecModel::from(items)));
-    let list = |v: &[String]| ModelRc::new(VecModel::from(v.iter().map(|x| SharedString::from(x.as_str())).collect::<Vec<_>>()));
-    w.set_decisions(list(&s.decisions));
-    w.set_questions(list(&s.open_questions));
-    w.set_suggestions(list(&s.suggestions));
+    o.window.set_msgs(ModelRc::new(VecModel::from(rows)));
+    o.window.set_busy(o.msgs.iter().any(|m| m.loading));
 }
 
-fn done_flags(w: &SummaryWindow) -> Vec<bool> {
-    w.get_checklist().iter().map(|i| i.done).collect()
+fn bump_scroll(w: &SummaryWindow) {
+    w.set_scroll_tick(w.get_scroll_tick() + 1);
 }
 
-fn run(stream: u32) {
-    let Some(cfg) = config() else { return };
-    let Some(w) = WINDOWS.with(|m| m.borrow().get(&stream).map(|o| o.window.clone_strong())) else { return };
-    let snapshot = cfg.lock().unwrap().clone();
-    let Some(id) = snapshot.ai.summary_with.clone() else {
-        w.set_error(true);
-        w.set_status(t!("Chưa chọn AI để tóm tắt: vào Cài đặt > AI API > \"Dùng AI cho\".").into());
-        return;
+/// Cập nhật số câu ngữ cảnh và bảng phụ đề gốc.
+fn render_caps(stream: u32, o: &mut Open) {
+    let w = &o.window;
+    let ctx = context(stream, o);
+    let live = live_caps(stream);
+    w.set_cap_count(ctx.len() as i32);
+    w.set_caps_edited(o.caps.as_ref().is_some_and(|c| *c != live));
+    let q = w.get_cap_query().trim().to_lowercase();
+    let range = time_range(&q);
+    let hit = |c: &Cap| match range {
+        Some((a, b)) => secs(&c.0).is_some_and(|t| a <= t && t <= b),
+        None => q.is_empty() || c.1.to_lowercase().contains(&q) || c.0.starts_with(&q),
     };
-    let Some(ep) = crate::ai_page::endpoint(&snapshot, &id, false, false) else {
-        w.set_error(true);
-        w.set_status(t!("Nhà cung cấp AI chưa được cấu hình.").into());
-        return;
+    let (lines, shown): (Vec<CapLine>, Vec<usize>) = match &o.cap_draft {
+        Some(d) => d
+            .iter()
+            .enumerate()
+            .filter(|(_, (c, _))| hit(c))
+            .map(|(i, (c, src))| {
+                let changed = ctx.get(*src).map(|x| x.1 != c.1).unwrap_or(true);
+                (CapLine { t: c.0.as_str().into(), text: c.1.as_str().into(), changed }, i)
+            })
+            .unzip(),
+        None => ctx
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| hit(c))
+            .map(|(i, c)| (CapLine { t: c.0.as_str().into(), text: c.1.as_str().into(), changed: false }, i))
+            .unzip(),
     };
-    let Some((_, tr)) = crate::captions::transcript_of(stream) else {
-        w.set_error(true);
-        w.set_status(t!("Cửa sổ phụ đề của nguồn này đã đóng.").into());
-        return;
+    w.set_cap_hits(lines.len() as i32);
+    w.set_cap_lines(ModelRc::new(VecModel::from(lines)));
+    o.cap_shown = shown;
+    let list_len = o.cap_draft.as_ref().map(|d| d.len()).unwrap_or(ctx.len());
+    let first_last = match (ctx.first(), ctx.last()) {
+        (Some(a), Some(b)) => format!(" · {}–{}", a.0, b.0),
+        _ => String::new(),
     };
-    if tr.lines.is_empty() {
-        w.set_error(true);
-        w.set_status(t!("Chưa có câu phụ đề nào để tóm tắt.").into());
-        return;
+    w.set_cap_meta(if ctx.is_empty() {
+        t!("Chưa nhận được câu phụ đề nào").into()
+    } else {
+        t!("{} câu{}", list_len, first_last).into()
+    });
+    w.set_cap_editing(o.cap_draft.is_some());
+    let dirty = o.cap_draft.as_ref().is_some_and(|d| d.iter().map(|(c, _)| c).ne(ctx.iter()));
+    w.set_cap_dirty(dirty);
+    w.set_cap_info(if dirty {
+        t!("Chưa lưu · giữ {} / {} câu", list_len, ctx.len()).into()
+    } else {
+        t!("{} / {} câu", list_len, ctx.len()).into()
+    });
+}
+
+/// "hh:mm[:ss]" -> số giây trong ngày.
+fn secs(t: &str) -> Option<u32> {
+    let p: Vec<&str> = t.trim().split(':').collect();
+    if !(2..=3).contains(&p.len()) || p.iter().any(|x| x.is_empty() || x.len() > 2 || !x.chars().all(|c| c.is_ascii_digit())) {
+        return None;
     }
-    let lines: Vec<summary::Line> = tr.lines.iter().map(|l| summary::Line { time: clock(l.start), text: l.text.clone() }).collect();
-    let json_mode = switch_sound_ai::by_id(&id).is_some_and(|i| i.caps.json);
-    let request = w.get_request().to_string();
-    let answer_lang = if i18n::lang() == Lang::En { "English" } else { "Vietnamese" };
-    w.set_busy(true);
-    w.set_error(false);
-    w.set_status(t!("Đang gửi {} câu phụ đề tới AI…", lines.len()).into());
-    let weak = w.as_weak();
-    std::thread::spawn(move || {
-        let r = summary::summarize(&ep, &lines, &request, answer_lang, json_mode);
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(w) = weak.upgrade() else { return };
-            w.set_busy(false);
-            match r {
-                Ok(s) => {
-                    w.set_error(false);
-                    w.set_status(SharedString::default());
-                    show_result(&w, &s);
-                    WINDOWS.with(|m| {
-                        if let Some(o) = m.borrow_mut().get_mut(&stream) {
-                            o.result = Some(s);
-                        }
-                    });
-                }
-                Err(e) => {
-                    w.set_error(true);
-                    w.set_status(e.to_string().into());
-                }
+    let n: Vec<u32> = p.iter().map(|x| x.parse().unwrap_or(0)).collect();
+    if n[0] > 23 || n[1] > 59 || n.get(2).is_some_and(|s| *s > 59) {
+        return None;
+    }
+    Some(n[0] * 3600 + n[1] * 60 + n.get(2).copied().unwrap_or(0))
+}
+
+/// Khung giờ trong ô tìm: "13:10-13:20", "13:10 – 13:20", "13:10 đến 13:20" (phút cuối tính trọn phút).
+fn time_range(q: &str) -> Option<(u32, u32)> {
+    let q = q.replace(" đến ", "-").replace(" to ", "-").replace('–', "-").replace('—', "-");
+    let (a, b) = q.split_once('-')?;
+    let (a_s, b_s) = (secs(a)?, secs(b)?);
+    // "13:20" là đến hết phút 13:20.
+    let b_end = if b.trim().matches(':').count() == 1 { b_s + 59 } else { b_s };
+    Some((a_s.min(b_end), a_s.max(b_end)))
+}
+
+/// Gửi một yêu cầu: thêm tin người dùng + tin AI đang chờ, gọi AI ở luồng nền.
+fn run(stream: u32, preset: Preset, request: String) {
+    let Some(cfg) = config() else { return };
+    let snapshot = cfg.lock().unwrap().clone();
+    let setup = with(stream, |o| {
+        o.msgs.push(Msg { user: true, preset, text: request.trim().to_string(), ..empty_msg() });
+        o.msgs.push(Msg { user: false, preset, loading: true, ..empty_msg() });
+        let idx = o.msgs.len() - 1;
+        let lines: Vec<summary::Line> = context(stream, o).into_iter().map(|(time, text)| summary::Line { time, text }).collect();
+        (idx, lines)
+    });
+    let Some((idx, lines)) = setup else { return };
+    generate(stream, idx, preset, request, lines, &snapshot);
+}
+
+fn empty_msg() -> Msg {
+    Msg {
+        user: false,
+        preset: Preset::Auto,
+        text: String::new(),
+        loading: false,
+        error: false,
+        md: String::new(),
+        orig: String::new(),
+        editing: false,
+        draft: String::new(),
+        copied: false,
+        footer: String::new(),
+    }
+}
+
+/// Gọi AI cho tin số `idx` (đang chờ) rồi điền kết quả.
+fn generate(stream: u32, idx: usize, preset: Preset, request: String, lines: Vec<summary::Line>, cfg: &switch_sound_core::Config) {
+    let fail = |msg: String| {
+        with(stream, |o| {
+            if let Some(m) = o.msgs.get_mut(idx) {
+                m.loading = false;
+                m.error = true;
+                m.text = msg;
             }
+            render(o);
+            bump_scroll(&o.window);
+        });
+    };
+    let Some(id) = cfg.ai.summary_with.clone() else {
+        return fail(t!("Chưa chọn AI để tóm tắt: vào Cài đặt > AI API > \"Dùng AI cho\"."));
+    };
+    let Some(ep) = crate::ai_page::endpoint(cfg, &id, false, false) else {
+        return fail(t!("Nhà cung cấp AI chưa được cấu hình."));
+    };
+    if lines.is_empty() {
+        return fail(t!("Chưa có câu phụ đề nào để tóm tắt."));
+    }
+    let (name, _) = crate::ai_page::model_info(&ep.model);
+    let footer = t!("{} · từ phụ đề", if name.is_empty() { ep.model.clone() } else { name });
+    let answer_lang = if i18n::lang() == Lang::En { "English" } else { "Vietnamese" };
+    with(stream, |o| {
+        render(o);
+        bump_scroll(&o.window);
+    });
+    std::thread::spawn(move || {
+        let r = summary::summarize_markdown(&ep, &lines, preset, &request, answer_lang);
+        let _ = slint::invoke_from_event_loop(move || {
+            with(stream, |o| {
+                if let Some(m) = o.msgs.get_mut(idx) {
+                    m.loading = false;
+                    match r {
+                        Ok(md) => {
+                            m.error = false;
+                            m.text.clear();
+                            m.orig = md.clone();
+                            m.md = md;
+                            m.footer = footer;
+                        }
+                        Err(e) => {
+                            m.error = true;
+                            m.text = e.to_string();
+                        }
+                    }
+                }
+                render(o);
+                bump_scroll(&o.window);
+            });
+        });
+    });
+}
+
+fn save_md(stream: u32, i: usize) {
+    let Some(cfg) = config() else { return };
+    let dir = crate::settings_page::save_dir(&cfg);
+    with(stream, |o| {
+        let Some(m) = o.msgs.get(i) else { return };
+        let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S").to_string();
+        let src: String = o.window.get_source_name().chars().take(60).collect();
+        let name: String = format!("{} {} {stamp}.md", t!("Tóm tắt"), src.trim())
+            .chars()
+            .map(|c| if matches!(c, '/' | '\\' | ':' | '|' | '?' | '*' | '"' | '<' | '>') { '-' } else { c })
+            .collect();
+        let path = dir.join(name);
+        let res = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &m.md));
+        let note = match res {
+            Ok(()) => t!("Đã lưu {}", path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()),
+            Err(e) => t!("Không lưu được: {}", e),
+        };
+        let old = std::mem::replace(&mut o.msgs[i].footer, note);
+        render(o);
+        slint::Timer::single_shot(Duration::from_secs(4), move || {
+            with(stream, |o| {
+                if let Some(m) = o.msgs.get_mut(i) {
+                    m.footer = old;
+                }
+                render(o);
+            });
         });
     });
 }
@@ -163,55 +329,202 @@ pub fn open(stream: u32) {
     let Ok(window) = SummaryWindow::new() else { return };
     let name = crate::captions::transcript_of(stream).map(|(n, _)| n).unwrap_or_default();
     window.set_source_name(name.into());
-    if let Some(cfg) = config() {
-        let c = cfg.lock().unwrap();
-        let provider = c.ai.summary_with.as_deref().and_then(switch_sound_ai::by_id).map(|i| i.name.to_string());
-        window.set_provider(provider.unwrap_or_default().into());
-    }
-    window.on_run(move || run(stream));
+    window.set_mono_font(crate::ai_page::mono_font().into());
+
     let wk = window.as_weak();
-    window.on_toggle_item(move |i| {
+    window.on_send(move || {
         let Some(w) = wk.upgrade() else { return };
-        let m = w.get_checklist();
-        if let Some(mut it) = m.row_data(i as usize) {
-            it.done = !it.done;
-            m.set_row_data(i as usize, it);
-        }
+        let req = w.get_prompt().to_string();
+        w.set_prompt(SharedString::default());
+        run(stream, Preset::from_id(&w.get_preset()), req);
     });
-    let wk = window.as_weak();
-    window.on_copy_md(move || {
-        let Some(w) = wk.upgrade() else { return };
-        let md = WINDOWS.with(|m| m.borrow().get(&stream).and_then(|o| o.result.clone())).map(|s| markdown(&s, &done_flags(&w)));
-        let msg = match md {
-            Some(md) => {
-                if crate::captions::copy_text(md) { t!("Đã sao chép") } else { t!("Không truy cập được clipboard") }
+    window.on_run_preset(move |p| run(stream, Preset::from_id(&p), String::new()));
+    window.on_toggle_todo(move |i, line| {
+        with(stream, |o| {
+            if let Some(m) = o.msgs.get_mut(i as usize) {
+                m.md = summary::toggle_todo(&m.md, line.max(0) as usize);
             }
-            None => t!("Chưa có kết quả tóm tắt"),
-        };
-        w.set_notice(msg.into());
+            render(o);
+        });
     });
-    let wk = window.as_weak();
-    window.on_save_md(move || {
-        let Some(w) = wk.upgrade() else { return };
-        let Some(s) = WINDOWS.with(|m| m.borrow().get(&stream).and_then(|o| o.result.clone())) else {
-            w.set_notice(t!("Chưa có kết quả tóm tắt").into());
+    window.on_msg_edit(move |i| {
+        with(stream, |o| {
+            if let Some(m) = o.msgs.get_mut(i as usize) {
+                m.editing = true;
+                m.draft = m.md.clone();
+            }
+            render(o);
+        });
+    });
+    // Chỉ lưu bản nháp, không dựng lại giao diện (giữ con trỏ trong ô sửa).
+    window.on_msg_draft(move |i, text| {
+        with(stream, |o| {
+            if let Some(m) = o.msgs.get_mut(i as usize) {
+                m.draft = text.to_string();
+            }
+        });
+    });
+    let save = move |i: i32| {
+        with(stream, |o| {
+            if let Some(m) = o.msgs.get_mut(i as usize) {
+                if m.editing {
+                    m.md = m.draft.clone();
+                    m.editing = false;
+                }
+            }
+            render(o);
+        });
+    };
+    // Chờ một nhịp trước khi lưu: bộ gõ (IME, VD gõ tiếng Việt) chốt chữ đang gõ khi ô mất tiêu điểm,
+    // sau cú bấm nút Lưu; lưu ngay thì mất từ cuối.
+    window.on_msg_save(move |i| slint::Timer::single_shot(Duration::from_millis(80), move || save(i)));
+    window.on_msg_view(move |i| slint::Timer::single_shot(Duration::from_millis(80), move || save(i)));
+    window.on_msg_cancel(move |i| {
+        with(stream, |o| {
+            if let Some(m) = o.msgs.get_mut(i as usize) {
+                m.editing = false;
+                m.draft.clear();
+            }
+            render(o);
+        });
+    });
+    window.on_msg_revert(move |i| {
+        with(stream, |o| {
+            if let Some(m) = o.msgs.get_mut(i as usize) {
+                m.md = m.orig.clone();
+                m.draft = m.orig.clone();
+                m.editing = false;
+            }
+            render(o);
+        });
+    });
+    window.on_msg_copy(move |i| {
+        let md = with(stream, |o| o.msgs.get(i as usize).map(|m| m.md.clone())).flatten();
+        if !md.is_some_and(crate::captions::copy_text) {
             return;
-        };
-        let Some(cfg) = config() else { return };
-        let dir = crate::settings_page::save_dir(&cfg);
-        let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M").to_string();
-        let name: String = format!("{} {stamp}.md", t!("Tóm tắt"))
-            .chars()
-            .map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c })
-            .collect();
-        let path = dir.join(name);
-        let res = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, markdown(&s, &done_flags(&w))));
-        w.set_notice(match res {
-            Ok(()) => t!("Đã lưu {}", path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()),
-            Err(e) => t!("Không lưu được: {}", e),
         }
-        .into());
+        with(stream, |o| {
+            if let Some(m) = o.msgs.get_mut(i as usize) {
+                m.copied = true;
+            }
+            render(o);
+        });
+        slint::Timer::single_shot(Duration::from_millis(1500), move || {
+            with(stream, |o| {
+                if let Some(m) = o.msgs.get_mut(i as usize) {
+                    m.copied = false;
+                }
+                render(o);
+            });
+        });
     });
+    window.on_msg_save_md(move |i| save_md(stream, i as usize));
+    window.on_msg_retry(move |i| {
+        let Some(cfg) = config() else { return };
+        let snapshot = cfg.lock().unwrap().clone();
+        let job = with(stream, |o| {
+            let i = i as usize;
+            let busy = o.msgs.iter().any(|m| m.loading);
+            let (preset, req) = {
+                let m = o.msgs.get(i)?;
+                let req = i.checked_sub(1).and_then(|u| o.msgs.get(u)).filter(|u| u.user).map(|u| u.text.clone()).unwrap_or_default();
+                (m.preset, req)
+            };
+            if busy {
+                return None;
+            }
+            let m = o.msgs.get_mut(i)?;
+            *m = Msg { preset, loading: true, ..empty_msg() };
+            let lines: Vec<summary::Line> = context(stream, o).into_iter().map(|(time, text)| summary::Line { time, text }).collect();
+            Some((i, preset, req, lines))
+        })
+        .flatten();
+        if let Some((i, preset, req, lines)) = job {
+            generate(stream, i, preset, req, lines, &snapshot);
+        }
+    });
+
+    // ----- Phụ đề gốc -----
+    window.on_cap_search(move |_| {
+        with(stream, |o| render_caps(stream, o));
+    });
+    window.on_cap_edit(move || {
+        with(stream, |o| {
+            let ctx = context(stream, o);
+            if !ctx.is_empty() {
+                o.cap_draft = Some(ctx.into_iter().enumerate().map(|(i, c)| (c, i)).collect());
+            }
+            render_caps(stream, o);
+        });
+    });
+    let commit = move || {
+        with(stream, |o| {
+            if let Some(d) = o.cap_draft.take() {
+                let caps: Vec<Cap> = d.into_iter().map(|(c, _)| c).collect();
+                o.caps = if caps == live_caps(stream) { None } else { Some(caps) };
+            }
+            render_caps(stream, o);
+        });
+    };
+    // Chờ bộ gõ chốt chữ đang gõ (xem msg_save).
+    window.on_cap_view(move || slint::Timer::single_shot(Duration::from_millis(80), commit));
+    window.on_cap_save(move || slint::Timer::single_shot(Duration::from_millis(80), commit));
+    window.on_cap_cancel(move || {
+        with(stream, |o| {
+            o.cap_draft = None;
+            render_caps(stream, o);
+        });
+    });
+    window.on_cap_restore(move || {
+        with(stream, |o| {
+            o.caps = None;
+            if o.cap_draft.is_some() {
+                o.cap_draft = Some(live_caps(stream).into_iter().enumerate().map(|(i, c)| (c, i)).collect());
+            }
+            render_caps(stream, o);
+        });
+    });
+    // Sửa một câu: chỉ lưu vào bản nháp (giữ con trỏ trong ô).
+    window.on_cap_line(move |i, text| {
+        with(stream, |o| {
+            let Some(&di) = o.cap_shown.get(i as usize) else { return };
+            if let Some(d) = o.cap_draft.as_mut().and_then(|d| d.get_mut(di)) {
+                d.0 .1 = text.to_string();
+            }
+            let dirty = {
+                let ctx = context(stream, o);
+                o.cap_draft.as_ref().is_some_and(|d| d.iter().map(|(c, _)| c).ne(ctx.iter()))
+            };
+            o.window.set_cap_dirty(dirty);
+        });
+    });
+    window.on_cap_remove(move |i| {
+        with(stream, |o| {
+            let Some(&di) = o.cap_shown.get(i as usize) else { return };
+            if let Some(d) = o.cap_draft.as_mut() {
+                if di < d.len() {
+                    d.remove(di);
+                }
+            }
+            render_caps(stream, o);
+        });
+    });
+    window.on_cap_copy(move || {
+        let text = with(stream, |o| {
+            let list: Vec<Cap> = match &o.cap_draft {
+                Some(d) => d.iter().map(|(c, _)| c.clone()).collect(),
+                None => context(stream, o),
+            };
+            list.iter().map(|(t, s)| format!("{t} {s}")).collect::<Vec<_>>().join("\n")
+        });
+        if text.is_some_and(crate::captions::copy_text) {
+            with(stream, |o| o.window.set_cap_copied(true));
+            slint::Timer::single_shot(Duration::from_millis(1500), move || {
+                with(stream, |o| o.window.set_cap_copied(false));
+            });
+        }
+    });
+
     window.window().on_close_requested(move || {
         // Bỏ khỏi danh sách sau khi callback xong (tránh huỷ cửa sổ ngay trong callback của nó).
         let _ = slint::invoke_from_event_loop(move || {
@@ -219,6 +532,38 @@ pub fn open(stream: u32) {
         });
         slint::CloseRequestResponse::HideWindow
     });
+
+    // Phụ đề vẫn chạy trong lúc mở cửa sổ: cập nhật số câu mỗi 2 giây (trừ khi đang sửa).
+    let tick = slint::Timer::default();
+    tick.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
+        with(stream, |o| {
+            if o.cap_draft.is_none() && o.caps.is_none() {
+                render_caps(stream, o);
+            }
+        });
+    });
     let _ = window.show();
-    WINDOWS.with(|m| m.borrow_mut().insert(stream, Open { window, result: None }));
+    let mut o = Open { window, msgs: Vec::new(), caps: None, cap_draft: None, cap_shown: Vec::new(), _tick: tick };
+    render(&o);
+    render_caps(stream, &mut o);
+    WINDOWS.with(|m| m.borrow_mut().insert(stream, o));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_ranges() {
+        assert_eq!(secs("13:17:34"), Some(13 * 3600 + 17 * 60 + 34));
+        assert_eq!(secs("13:17"), Some(13 * 3600 + 17 * 60));
+        assert_eq!(secs("ask"), None);
+        assert_eq!(secs("25:00"), None);
+        let r = time_range("13:10-13:20").unwrap();
+        assert!(r.0 == secs("13:10").unwrap() && r.1 == secs("13:20:59").unwrap());
+        assert_eq!(time_range("13:10 đến 13:20"), Some(r));
+        assert_eq!(time_range("13:10 – 13:20"), Some(r));
+        assert_eq!(time_range("13:10:05-13:10:30"), Some((secs("13:10:05").unwrap(), secs("13:10:30").unwrap())));
+        assert_eq!(time_range("well-known"), None);
+    }
 }
