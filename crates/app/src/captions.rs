@@ -500,6 +500,20 @@ fn save_font_size(size: i32) {
     }
 }
 
+/// Vị trí `(x, y)` của cửa sổ cao `height` (pixel thật), kéo lại vào trong màn hình đang chứa nó.
+fn keep_on_screen(w: &slint::Window, x: i32, y: i32, height: u32) -> slint::PhysicalPosition {
+    use slint::winit_030::WinitWindowAccessor;
+    let bounds = w
+        .with_winit_window(|w| {
+            w.current_monitor()
+                .or_else(|| w.primary_monitor())
+                .map(|m| (m.position().y, m.position().y + m.size().height as i32))
+        })
+        .flatten();
+    let Some((top, bottom)) = bounds else { return slint::PhysicalPosition::new(x, y) };
+    slint::PhysicalPosition::new(x, y.min(bottom - height as i32).max(top))
+}
+
 /// Bật / tắt phụ đề nổi của luồng.
 pub fn toggle_overlay(stream: u32) {
     let had = OPEN.with(|o| {
@@ -534,7 +548,12 @@ pub fn toggle_overlay(stream: u32) {
             .flatten()
     });
 
+    // Toạ độ mép dưới (pixel thật) để neo khung khi đổi chiều cao; None = chưa đặt vị trí lần đầu.
+    // Xem phần "Neo theo mép dưới" bên dưới.
+    let anchor_bottom: std::rc::Rc<std::cell::Cell<Option<i32>>> = Default::default();
+
     let wk = ov.as_weak();
+    let anchor = anchor_bottom.clone();
     ov.on_drag_by(move |dx, dy| {
         if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
             eprintln!("overlay drag-by {dx} {dy}");
@@ -542,7 +561,12 @@ pub fn toggle_overlay(stream: u32) {
         if let Some(o) = wk.upgrade() {
             let p = o.window().position();
             let s = o.window().scale_factor();
-            o.window().set_position(slint::PhysicalPosition::new(p.x + (dx * s) as i32, p.y + (dy * s) as i32));
+            let y = p.y + (dy * s) as i32;
+            o.window().set_position(slint::PhysicalPosition::new(p.x + (dx * s) as i32, y));
+            // Kéo đi đâu thì neo mép dưới ở đó.
+            if anchor.get().is_some() {
+                anchor.set(Some(y + o.window().size().height as i32));
+            }
         }
     });
     ov.on_close_overlay(move || {
@@ -574,16 +598,16 @@ pub fn toggle_overlay(stream: u32) {
     });
 
     // Neo theo mép dưới: chữ nhiều lên thì khung mọc lên trên, không tràn khỏi đáy màn hình.
+    // Nhớ thẳng toạ độ mép dưới (pixel thật) thay vì cộng dồn độ chênh chiều cao: trên Windows, ngay sau
+    // khi hiện, Slint thu khung từ kích thước ban đầu về kích thước thật; cộng dồn thì lần thu đó đẩy cửa
+    // sổ xuống dưới đáy màn hình (~500 px, không thấy phụ đề nổi đâu).
     {
         use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
-        let last_h = std::cell::Cell::new(0u32);
+        let anchor = anchor_bottom.clone();
         ov.window().on_winit_window_event(move |w, e| {
-            if let WindowEvent::Resized(size) = e {
-                let prev = last_h.replace(size.height);
-                if prev != 0 && prev != size.height {
-                    let p = w.position();
-                    w.set_position(slint::PhysicalPosition::new(p.x, p.y - (size.height as i32 - prev as i32)));
-                }
+            if let (WindowEvent::Resized(size), Some(bottom)) = (e, anchor.get()) {
+                let p = w.position();
+                w.set_position(keep_on_screen(w, p.x, bottom - size.height as i32, size.height));
             }
             EventResult::Propagate
         });
@@ -607,10 +631,13 @@ pub fn toggle_overlay(stream: u32) {
         });
         let scale = ov.window().scale_factor();
         let w = (ov.get_box_width() * scale) as i32;
+        let h = ov.window().size().height as i32;
         if let Some((pos, size)) = mon {
             let x = pos.x + (size.width as i32 - w) / 2;
-            let y = pos.y + size.height as i32 - (170.0 * scale) as i32;
-            ov.window().set_position(slint::PhysicalPosition::new(x.max(pos.x), y.max(pos.y)));
+            // Mép dưới của khung cách đáy màn hình ~60 px (chừa thanh tác vụ).
+            let bottom = pos.y + size.height as i32 - (60.0 * scale) as i32;
+            ov.window().set_position(slint::PhysicalPosition::new(x.max(pos.x), (bottom - h).max(pos.y)));
+            anchor_bottom.set(Some(bottom));
         }
         if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
             eprintln!("overlay: monitor={mon:?} pos={:?}", ov.window().position());
