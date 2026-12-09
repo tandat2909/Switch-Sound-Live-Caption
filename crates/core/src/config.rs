@@ -45,6 +45,9 @@ pub struct Config {
     /// Kết nối AI API (không chứa API key: key nằm trong keychain hệ điều hành).
     #[serde(default)]
     pub ai: AiSettings,
+    /// Thanh bên cửa sổ chính đang thu nhỏ (chỉ hiện icon).
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
 }
 
 /// Cấu hình AI API.
@@ -144,7 +147,7 @@ fn yes() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None, ai: AiSettings::default() }
+        Self { rules: Vec::new(), fallback_to_speaker: true, caption_model: None, caption_translate: None, compute_device: None, cpu_threads: None, caption_save_dir: None, caption_style: CaptionStyle::default(), language: None, ai: AiSettings::default(), sidebar_collapsed: false }
     }
 }
 

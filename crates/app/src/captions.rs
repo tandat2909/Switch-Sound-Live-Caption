@@ -26,6 +26,10 @@ struct Entry {
     dropped: usize,
     /// Phiên trong lịch sử (SQLite), tạo khi có câu đầu tiên; xoá phụ đề thì sang phiên mới.
     hist: Option<i64>,
+    /// Luồng đang thu (khác khoá của cửa sổ khi tab trình duyệt chuyển bài tạo luồng mới).
+    current: u32,
+    /// Tab (MPRIS trackid) của nguồn: tab tạo luồng mới thì phụ đề chuyển theo.
+    track: Option<String>,
 }
 
 /// Số dòng phụ đề tối đa giữ trong cửa sổ, để phiên chạy nhiều giờ không làm RAM / giao diện phình ra.
@@ -118,7 +122,7 @@ pub fn auto_open(ui: &AppWindow) {
 /// Mở (hoặc đưa lên trước) cửa sổ phụ đề của luồng `stream`.
 pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &SharedConfig) {
     let exists = OPEN.with(|o| {
-        o.borrow().get(&stream).map(|e| {
+        o.borrow().values().find(|e| e.current == stream).map(|e| {
             let _ = e.window.show();
         })
     });
@@ -271,7 +275,31 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
             last_index: None,
             dropped: 0,
             hist: None,
+            current: stream,
+            track: crate::media::track_of(stream),
         })
+    });
+}
+
+/// Tab trình duyệt chuyển bài thường tạo luồng âm thanh mới (luồng cũ mất): cửa sổ phụ đề của tab
+/// đó chuyển sang thu luồng mới cùng trackid, phụ đề cũ giữ nguyên. Gọi mỗi khi danh sách luồng đổi.
+pub fn follow_tracks() {
+    OPEN.with(|o| {
+        for e in o.borrow_mut().values_mut() {
+            if e.track.is_none() {
+                e.track = crate::media::track_of(e.current);
+            }
+            let Some(track) = e.track.as_deref() else { continue };
+            if let Some(st) = crate::media::stream_of(track) {
+                if st != e.current {
+                    if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
+                        eprintln!("phụ đề: tab {track} chuyển luồng {} -> {st}", e.current);
+                    }
+                    e.current = st;
+                    e.session.set_stream(st);
+                }
+            }
+        }
     });
 }
 

@@ -70,6 +70,7 @@ fn main() -> Result<(), slint::PlatformError> {
     summary_window::init(config.clone());
     history_page::setup(&ui, config.clone());
     ui.set_fallback(config.lock().unwrap().fallback_to_speaker);
+    ui.set_sidebar_collapsed(config.lock().unwrap().sidebar_collapsed);
 
     let (tx, rx) = mpsc::channel::<Cmd>();
     // Media Session (MPRIS): đổi tab / bài -> ghép lại luồng và áp thiết bị nhớ theo tab.

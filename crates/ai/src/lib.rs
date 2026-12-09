@@ -91,7 +91,30 @@ pub fn list_models(ep: &Endpoint) -> Result<Vec<String>, AiError> {
 }
 
 /// Gửi hội thoại. Có `on_token` thì dùng streaming (nếu adapter hỗ trợ), trả về toàn bộ câu trả lời.
-pub fn chat(ep: &Endpoint, req: &ChatRequest, on_token: Option<OnToken<'_>>) -> Result<String, AiError> {
+pub fn chat(ep: &Endpoint, req: &ChatRequest, mut on_token: Option<OnToken<'_>>) -> Result<String, AiError> {
+    // Claude đời mới (và một số model suy luận của OpenAI) không nhận `temperature`: không gửi cho Claude;
+    // nhà cung cấp khác báo lỗi 400 vì `temperature` thì gửi lại một lần không kèm tham số này.
+    let mut req = std::borrow::Cow::Borrowed(req);
+    if ep.adapter == Adapter::Anthropic && req.temperature.is_some() {
+        req.to_mut().temperature = None;
+    }
+    // Bọc callback để dùng được cho cả lần gửi lại.
+    let stream = on_token.is_some();
+    let mut emit = |t: &str| {
+        if let Some(cb) = on_token.as_mut() {
+            cb(t);
+        }
+    };
+    match send_chat(ep, &req, if stream { Some(&mut emit) } else { None }) {
+        Err(AiError::Http { status: 400, body }) if req.temperature.is_some() && body.contains("temperature") => {
+            req.to_mut().temperature = None;
+            send_chat(ep, &req, if stream { Some(&mut emit) } else { None })
+        }
+        r => r,
+    }
+}
+
+fn send_chat(ep: &Endpoint, req: &ChatRequest, on_token: Option<OnToken<'_>>) -> Result<String, AiError> {
     match ep.adapter {
         Adapter::OpenAi => openai::chat(ep, req, on_token),
         Adapter::Anthropic => anthropic::chat(ep, req, on_token),

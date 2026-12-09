@@ -67,6 +67,30 @@ msgstr "Connect"
 msgid "Cấu hình kết nối {}"
 msgstr "Configure the {} connection"
 
+msgid "Đang dùng"
+msgstr "In use"
+
+msgid "Dùng"
+msgstr "Use"
+
+msgid "Bấm để thôi dùng"
+msgstr "Click to stop using"
+
+msgid "Dùng nhà cung cấp này"
+msgstr "Use this provider"
+
+msgid "Tìm hoặc nhập mã model..."
+msgstr "Search or enter a model ID..."
+
+msgid "Chưa có danh sách model — gõ mã model rồi nhấn Enter"
+msgstr "No model list yet — type a model ID and press Enter"
+
+msgid "Nhấn Enter để dùng \"{}\""
+msgstr "Press Enter to use \"{}\""
+
+msgid "Gợi ý"
+msgstr "Suggested"
+
 msgid "Thu gọn {} luồng của {}"
 msgstr "Collapse {} streams of {}"
 
@@ -178,11 +202,41 @@ msgstr "History"
 msgid "Cài đặt"
 msgstr "Settings"
 
+msgid "Tự về loa máy"
+msgstr "Speaker fallback"
+
 msgid "Tự về loa máy khi Bluetooth ngắt"
 msgstr "Fall back to speakers when Bluetooth disconnects"
 
-msgid "Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về."
-msgstr "When the headphones reconnect, pinned apps move back automatically."
+msgid "Tự về loa máy khi Bluetooth ngắt. Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về."
+msgstr "Switch to the speakers when Bluetooth disconnects. When the headphones reconnect, pinned apps move back automatically."
+
+msgid "Tự động"
+msgstr "Auto"
+
+msgid "Thoát ứng dụng"
+msgstr "Quit app"
+
+msgid "Thu nhỏ thanh bên"
+msgstr "Collapse sidebar"
+
+msgid "Tự về loa máy khi Bluetooth ngắt: bật"
+msgstr "Fall back to speakers when Bluetooth disconnects: on"
+
+msgid "Tự về loa máy khi Bluetooth ngắt: tắt"
+msgstr "Fall back to speakers when Bluetooth disconnects: off"
+
+msgid "Ngôn ngữ: Tiếng Việt"
+msgstr "Language: Tiếng Việt"
+
+msgid "Ngôn ngữ: English"
+msgstr "Language: English"
+
+msgid "Ngôn ngữ: theo hệ thống"
+msgstr "Language: system default"
+
+msgid "Mở rộng thanh bên"
+msgstr "Expand sidebar"
 
 msgid "Ứng dụng đang phát"
 msgstr "Playing apps"
@@ -208,8 +262,8 @@ msgstr "Pinned apps always play on these devices"
 msgid "Mỗi lần bật phụ đề là một phiên: câu gốc và bản dịch được lưu lại trên máy"
 msgstr "Each time captions are turned on is one session: the original text and translations are saved on this computer"
 
-msgid "Bộ xử lý, thư mục lưu trữ và model AI — mọi thứ chạy ngay trên máy"
-msgstr "Processor, storage folders and AI models — everything runs on this computer"
+msgid "Ngôn ngữ, bộ xử lý, lưu trữ, nhận dạng giọng nói, phụ đề và AI API"
+msgstr "Language, processor, storage, speech recognition, captions and AI API"
 
 msgid "ỨNG DỤNG"
 msgstr "APPS"
@@ -233,13 +287,10 @@ msgid "Chung"
 msgstr "General"
 
 msgid "Nhận dạng"
-msgstr "Recognition"
+msgstr "Speech recognition"
 
-msgid "Dịch phụ đề"
-msgstr "Caption translation"
-
-msgid "Kiểu phụ đề"
-msgstr "Caption style"
+msgid "Phụ đề"
+msgstr "Captions"
 
 msgid "AI API"
 msgstr "AI API"
@@ -334,11 +385,17 @@ msgstr "Open the AI models folder"
 msgid "Âm thanh"
 msgstr "Audio"
 
-msgid "Nhận dạng giọng nói"
-msgstr "Speech recognition"
+msgid "Khi tai nghe kết nối lại, các ứng dụng được ghim sẽ tự quay về."
+msgstr "When the headphones reconnect, pinned apps move back automatically."
+
+msgid "Danh sách model nhận dạng"
+msgstr "Speech recognition models"
 
 msgid "Thêm"
 msgstr "Add"
+
+msgid "Nhận dạng bằng nhà cung cấp AI đã kết nối (tab AI API). Âm thanh được gửi tới nhà cung cấp; chọn model \"AI API\" trong cửa sổ phụ đề."
+msgstr "Recognize speech with a connected AI provider (AI API tab). Audio is sent to the provider; pick the \"AI API\" model in the caption window."
 
 msgid "Phụ đề nổi"
 msgstr "Floating captions"
@@ -433,11 +490,17 @@ msgstr "Use AI for"
 msgid "Chỉ những nhà cung cấp đã kết nối và hỗ trợ tính năng đó mới hiện trong danh sách."
 msgstr "Only connected providers that support the feature are listed."
 
+msgid "Dịch phụ đề"
+msgstr "Caption translation"
+
 msgid "\"Trên máy\" dùng Opus-MT / M2M100, không gửi dữ liệu ra ngoài."
 msgstr "\"On this computer\" uses Opus-MT / M2M100 and sends nothing out."
 
 msgid "Dịch phụ đề bằng"
 msgstr "Translate captions with"
+
+msgid "Nhận dạng giọng nói"
+msgstr "Speech recognition"
 
 msgid "Thêm mục \"AI API\" vào danh sách model trong cửa sổ phụ đề. Chọn \"realtime (WebSocket)\" để chữ hiện ngay khi đang nói."
 msgstr "Adds an \"AI API\" entry to the model list of the caption window. Pick \"realtime (WebSocket)\" to see text while people are still speaking."
@@ -453,6 +516,12 @@ msgstr "The \"Summarize\" button in the caption window: checklists, action items
 
 msgid "Tóm tắt phụ đề bằng"
 msgstr "Summarize captions with"
+
+msgid "Model dịch phụ đề"
+msgstr "Caption translation models"
+
+msgid "Dịch bằng nhà cung cấp AI đã kết nối (tab AI API), thay cho model trên máy. Câu phụ đề được gửi tới nhà cung cấp."
+msgstr "Translate with a connected AI provider (AI API tab) instead of the on-device model. Caption sentences are sent to the provider."
 
 msgid "Tìm theo nguồn hoặc nội dung"
 msgstr "Search by source or content"
@@ -517,23 +586,8 @@ msgstr "Delete rule {}"
 msgid "Kết nối {}"
 msgstr "Connect {}"
 
-msgid "Chạy trên máy, không cần API key và không gửi dữ liệu ra ngoài."
-msgstr "Runs on this computer, needs no API key and sends nothing out."
-
-msgid "API key được lưu trong keychain của hệ điều hành, không ghi vào file cấu hình."
-msgstr "The API key is stored in the system keychain, not in the config file."
-
 msgid "Đóng"
 msgstr "Close"
-
-msgid "Đăng nhập bằng {}"
-msgstr "Sign in with {}"
-
-msgid "Mở trình duyệt để cấp quyền, app tự nhận API key"
-msgstr "Opens the browser to authorize; the app receives the API key automatically"
-
-msgid "Địa chỉ (Base URL)"
-msgstr "Address (Base URL)"
 
 msgid "API key"
 msgstr "API key"
@@ -541,11 +595,11 @@ msgstr "API key"
 msgid "API key (không bắt buộc)"
 msgstr "API key (optional)"
 
-msgid "Đã lưu — để trống nếu không đổi"
-msgstr "Saved — leave empty to keep it"
+msgid "Đăng nhập bằng {}"
+msgstr "Sign in with {}"
 
-msgid "Dán API key vào đây"
-msgstr "Paste your API key here"
+msgid "Mở trình duyệt để cấp quyền, app tự nhận API key"
+msgstr "Opens the browser to authorize; the app receives the API key automatically"
 
 msgid "Lấy API key"
 msgstr "Get API key"
@@ -553,50 +607,77 @@ msgstr "Get API key"
 msgid "Mở trang tạo API key của nhà cung cấp"
 msgstr "Open the provider's API key page"
 
+msgid "Đã lưu"
+msgstr "Saved"
+
+msgid "Thay key"
+msgstr "Change key"
+
+msgid "Dán API key vào đây"
+msgstr "Paste your API key here"
+
+msgid "Ẩn key"
+msgstr "Hide key"
+
+msgid "Hiện key"
+msgstr "Show key"
+
+msgid "Huỷ"
+msgstr "Cancel"
+
+msgid "Lưu trong keychain của hệ điều hành, không ghi vào file cấu hình."
+msgstr "Stored in the operating system keychain, never written to the config file."
+
 msgid "API version"
 msgstr "API version"
 
 msgid "Tên deployment"
 msgstr "Deployment name"
 
-msgid "Model dùng để dịch / tóm tắt"
-msgstr "Model for translation / summaries"
+msgid "Model dùng để dịch và tóm tắt"
+msgstr "Model for translation and summaries"
 
-msgid "Model"
-msgstr "Model"
-
-msgid "Bấm \"Kiểm tra\" để tải danh sách model"
-msgstr "Click \"Test\" to load the model list"
-
-msgid "Chọn model"
-msgstr "Choose model"
+msgid "Đang tải danh sách model…"
+msgstr "Loading model list…"
 
 msgid "Chọn model…"
 msgstr "Choose model…"
 
+msgid "Gõ để tìm, hoặc nhập mã model khác rồi nhấn Enter."
+msgstr "Type to search, or enter another model ID and press Enter."
+
 msgid "Model nhận dạng giọng nói"
 msgstr "Speech recognition model"
 
-msgid "Lưu"
-msgstr "Save"
+msgid "Mặc định của nhà cung cấp"
+msgstr "Provider default"
 
-msgid "Lưu cấu hình và API key"
-msgstr "Save the settings and API key"
+msgid "Địa chỉ API (Base URL)"
+msgstr "API address (Base URL)"
 
-msgid "Đang kiểm tra…"
-msgstr "Testing…"
+msgid "Địa chỉ server AI chạy trên máy. Không gửi dữ liệu ra ngoài."
+msgstr "Address of the AI server running on this computer. No data leaves the machine."
 
-msgid "Kiểm tra"
-msgstr "Test"
-
-msgid "Thử kết nối và tải danh sách model"
-msgstr "Try the connection and load the model list"
+msgid "Giữ mặc định, chỉ đổi khi dùng proxy hoặc cổng riêng của công ty."
+msgstr "Keep the default; change it only for a proxy or your company's own gateway."
 
 msgid "Gỡ kết nối"
 msgstr "Disconnect"
 
 msgid "Xoá API key và cấu hình của nhà cung cấp này"
 msgstr "Delete this provider's API key and settings"
+
+msgid "Đang kiểm tra…"
+msgstr "Testing…"
+
+msgid "Kiểm tra kết nối"
+msgstr "Test connection"
+
+msgid "Thử kết nối và tải danh sách model"
+msgstr "Try the connection and load the model list"
+
+msgid "Lưu"
+msgstr "Save"
 
 msgid "Thêm model dịch"
 msgstr "Add a translation model"

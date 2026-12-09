@@ -113,6 +113,15 @@ mod tests {
     }
 
     #[test]
+    fn claude_never_gets_temperature() {
+        // Claude đời mới trả 400 "`temperature` is deprecated for this model".
+        let m = serve(200, "application/json", r#"{"content":[{"type":"text","text":"OK"}]}"#);
+        let req = ChatRequest { messages: vec![Message::user("hi")], temperature: Some(0.2), ..Default::default() };
+        assert_eq!(crate::chat(&ep(&m.base), &req, None).unwrap(), "OK");
+        assert!(!m.request().contains("temperature"));
+    }
+
+    #[test]
     fn stream_deltas() {
         let sse = "event: message_start\ndata: {\"type\":\"message_start\"}\n\n\
 event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Xin\"}}\n\n\
