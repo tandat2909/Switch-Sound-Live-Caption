@@ -46,14 +46,30 @@ fn emit(v: serde_json::Value) {
     let _ = out.flush();
 }
 
+/// Bỏ các nhãn âm thanh Whisper tự thêm khi có nhạc / tiếng động: `[Music]`, `(cười)`, `*chạy*`, `♪`.
+/// Chỉ còn nhãn (không có chữ thật) thì trả chuỗi rỗng.
 fn clean(raw: &str) -> String {
-    let t = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    let t = t.trim();
-    let bracketed = (t.starts_with('[') && t.ends_with(']')) || (t.starts_with('(') && t.ends_with(')'));
-    if bracketed || t.chars().all(|c| !c.is_alphanumeric()) {
+    let mut out = String::with_capacity(raw.len());
+    let mut close: Option<char> = None;
+    for c in raw.chars() {
+        match close {
+            Some(end) if c == end => close = None,
+            Some(_) => {}
+            None => match c {
+                '[' => close = Some(']'),
+                '(' => close = Some(')'),
+                '*' => close = Some('*'),
+                '♪' | '♫' | '♬' | '♩' => {}
+                _ => out.push(c),
+            },
+        }
+    }
+    // Nhãn mở mà không đóng (Whisper cắt giữa chừng) thì phần sau coi như nhãn luôn.
+    let t = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().all(|c| !c.is_alphanumeric()) {
         return String::new();
     }
-    t.to_string()
+    t
 }
 
 struct Args {
@@ -226,8 +242,15 @@ fn main() {
         };
         Some((text, lang))
     };
-    let recognize = |state: &mut whisper_rs::WhisperState, audio: &[f32], start: usize| {
-        if let Some((text, lang)) = transcribe(state, audio) {
+    // Chốt câu. `shown`: chữ tạm đang hiện cho câu này. Khi có nhạc, lần nhận dạng cuối đôi khi chỉ ra
+    // nhãn (VD "*chạy*", bị `clean` bỏ) dù các lần tạm trước đó đã có lời: khi đó chốt bằng chữ tạm,
+    // không để mất cả câu.
+    let recognize = |state: &mut whisper_rs::WhisperState, audio: &[f32], start: usize, shown: &mut Option<String>| {
+        let fallback = shown.take();
+        let result = transcribe(state, audio).or_else(|| {
+            fallback.map(|t| (t, if a.lang == "auto" { String::new() } else { a.lang.clone() }))
+        });
+        if let Some((text, lang)) = result {
             emit(json!({
                 "t": "final", "text": text, "lang": lang,
                 "start": start as f64 / SR as f64,
@@ -235,6 +258,7 @@ fn main() {
             }));
         }
     };
+    let mut shown: Option<String> = None;
     // Lần nhận dạng tạm gần nhất và nhịp hiện tại (giãn ra nếu máy chậm).
     let mut last_partial = Instant::now();
     let mut partial_every = PARTIAL_EVERY;
@@ -276,7 +300,7 @@ fn main() {
             last_end = s1;
             // Câu đã kết thúc khi phía sau có đủ khoảng lặng (hoặc hết dữ liệu).
             if buf_secs - t1 / 100.0 >= END_SILENCE || eof {
-                recognize(&mut state, &buf[s0..s1], buf_origin + s0);
+                recognize(&mut state, &buf[s0..s1], buf_origin + s0, &mut shown);
                 cut_to = s1;
             } else {
                 pending.get_or_insert(s0);
@@ -290,9 +314,10 @@ fn main() {
         if n == 0 {
             // Không có tiếng nói: chỉ giữ 1 s cuối (đầu câu có thể đang tới).
             cut_to = buf.len().saturating_sub(SR);
+            shown = None;
         } else if buf.len() - cut_to > MAX_UTTERANCE {
             // Nói liền quá dài: nhận dạng luôn phần đang có.
-            recognize(&mut state, &buf[cut_to..], buf_origin + cut_to);
+            recognize(&mut state, &buf[cut_to..], buf_origin + cut_to, &mut shown);
             cut_to = buf.len();
         } else if let Some(p0) = pending.filter(|_| now_speaking && !eof) {
             // Phụ đề tạm cho câu đang nói dở (từ đầu câu tới mẫu mới nhất).
@@ -300,6 +325,7 @@ fn main() {
                 let t = Instant::now();
                 if let Some((text, _)) = transcribe(&mut state, &buf[p0..]) {
                     emit(json!({"t": "partial", "text": text}));
+                    shown = Some(text);
                 }
                 partial_every = PARTIAL_EVERY.max(t.elapsed() * 2);
                 last_partial = Instant::now();
@@ -307,5 +333,21 @@ fn main() {
         }
         buf.drain(..cut_to);
         buf_origin += cut_to;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn clean_bo_nhan_am_thanh() {
+        assert_eq!(clean("*chạy*"), "");
+        assert_eq!(clean(" [Music] "), "");
+        assert_eq!(clean("♪ ♪"), "");
+        assert_eq!(clean("(cười) Xin chào [nhạc]  các bạn"), "Xin chào các bạn");
+        assert_eq!(clean("Mưa vẫn mưa bay ♪"), "Mưa vẫn mưa bay");
+        assert_eq!(clean("Khi tóc còn *xanh"), "Khi tóc còn");
+        assert_eq!(clean("Bình thường, không nhãn."), "Bình thường, không nhãn.");
     }
 }
