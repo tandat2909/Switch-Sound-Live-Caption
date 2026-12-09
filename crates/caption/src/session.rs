@@ -1,4 +1,7 @@
-//! Một phiên phụ đề cho một luồng: thu âm -> nhận dạng -> (dịch) -> sự kiện cho giao diện.
+//! Một phiên phụ đề của một phòng: thu âm -> nhận dạng -> (dịch) -> sự kiện cho giao diện.
+//!
+//! Phiên sống theo phòng, không theo luồng: đầu vào (luồng đang thu) có thể bị gỡ, mất hoặc đổi
+//! (`set_input`) mà model, bản ghi và các câu đã có vẫn giữ nguyên.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -39,8 +42,8 @@ pub type EventSink = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 enum Control {
     SetModel(String),
     SetTranslate(Option<String>),
-    /// Thu từ luồng khác (cùng nguồn, VD: tab trình duyệt chuyển bài tạo luồng mới).
-    SetStream(u32),
+    /// Đổi đầu vào: `Some(luồng)` = thu luồng đó, `None` = thôi thu, chờ đầu vào mới.
+    SetInput(Option<u32>),
     Stop,
 }
 
@@ -60,7 +63,9 @@ impl Session {
         let tr = transcript.clone();
         let handle = std::thread::Builder::new()
             .name(format!("caption-{stream}"))
-            .spawn(move || Worker { stream, model, translate_to, sink, transcript: tr, ctl: rx, pending_model: None }.run())
+            .spawn(move || {
+                Worker { stream: Some(stream), model, translate_to, sink, transcript: tr, ctl: rx, pending_model: None }.run()
+            })
             .expect("tạo luồng phụ đề");
         Session { ctl, handle: Some(handle), transcript }
     }
@@ -81,9 +86,10 @@ impl Session {
         self.transcript.lock().unwrap().lines.clear();
     }
 
-    /// Chuyển sang thu luồng `stream` (giữ nguyên bản ghi và model).
-    pub fn set_stream(&self, stream: u32) {
-        let _ = self.ctl.send(Control::SetStream(stream));
+    /// Đổi đầu vào của phòng (giữ nguyên bản ghi và model): `Some(luồng)` thu luồng đó,
+    /// `None` thôi thu và chờ.
+    pub fn set_input(&self, stream: Option<u32>) {
+        let _ = self.ctl.send(Control::SetInput(stream));
     }
 }
 
@@ -100,7 +106,8 @@ impl Drop for Session {
 struct Worker {
     /// Đổi model nhận được lúc đang chờ nguồn: nạp khi thu lại.
     pending_model: Option<String>,
-    stream: u32,
+    /// Luồng đang thu (None: phòng đang chờ đầu vào).
+    stream: Option<u32>,
     model: String,
     translate_to: Option<String>,
     sink: EventSink,
@@ -115,6 +122,20 @@ fn locate(stream: u32) -> Option<(String, String)> {
     let d = be.devices().ok()?.into_iter().find(|d| d.index == s.device_index)?;
     let label = if d.is_combo() { t!("nhiều thiết bị") } else { d.short_label() };
     Some((d.monitor_source, label))
+}
+
+/// Một lần thu âm đang chạy. Mỗi lần thu có kênh riêng, nên sự kiện của lần thu cũ (đã dừng)
+/// không bao giờ lẫn sang lần thu mới.
+struct Input {
+    _capture: Capture,
+    rx: Receiver<CaptureEvent>,
+    device: String,
+}
+
+fn start_input(stream: u32) -> Option<Input> {
+    let (monitor, device) = locate(stream)?;
+    let (tx, rx) = mpsc::channel();
+    Some(Input { _capture: Capture::start(stream, monitor, tx), rx, device })
 }
 
 impl Worker {
@@ -153,20 +174,35 @@ impl Worker {
         Transcriber::new(model)
     }
 
-    fn run(mut self) {
-        let (atx, arx) = mpsc::channel::<CaptureEvent>();
-        // Thu âm trước: âm thanh trong lúc tải/nạp model được giữ lại, không mất.
-        let (monitor, device) = match locate(self.stream) {
-            Some(l) => l,
-            None => {
-                self.status(Status::SourceGone);
-                match self.wait_source() {
-                    Some(l) => l,
-                    None => return,
+    /// Mở đầu vào hiện tại; không có / không còn thì báo "nguồn đã ngừng" và chờ lệnh `SetInput`.
+    /// `None` = phải dừng phiên.
+    fn acquire(&mut self) -> Option<Input> {
+        let mut announced = false;
+        loop {
+            if let Some(st) = self.stream {
+                if let Some(i) = start_input(st) {
+                    return Some(i);
                 }
+                self.stream = None;
             }
-        };
-        let mut capture = Some(Capture::start(self.stream, monitor, atx.clone()));
+            if !announced {
+                announced = true;
+                self.emit(SessionEvent::Partial(String::new()));
+                self.status(Status::SourceGone);
+            }
+            match self.ctl.recv() {
+                Ok(Control::Stop) | Err(_) => return None,
+                Ok(Control::SetTranslate(t)) => self.translate_to = t,
+                Ok(Control::SetModel(m)) => self.pending_model = Some(m),
+                Ok(Control::SetInput(st)) => self.stream = st,
+            }
+        }
+    }
+
+    fn run(mut self) {
+        // Thu âm trước: âm thanh trong lúc tải/nạp model được giữ lại, không mất.
+        let Some(first) = self.acquire() else { return };
+        let mut input = Some(first);
         let capture_started = std::time::SystemTime::now();
 
         let mut tr = match self.transcriber(&self.model.clone()) {
@@ -180,7 +216,8 @@ impl Worker {
                 return self.idle();
             }
         };
-        self.status(Status::Listening { device });
+        let device = |i: &Option<Input>| i.as_ref().map(|i| i.device.clone()).unwrap_or_default();
+        self.status(Status::Listening { device: device(&input) });
 
         loop {
             let ctl = match self.pending_model.take() {
@@ -205,84 +242,71 @@ impl Worker {
                             return self.idle();
                         }
                     }
-                    if let Some((_, dev)) = locate(self.stream) {
-                        self.status(Status::Listening { device: dev });
-                    }
+                    self.status(Status::Listening { device: device(&input) });
                 }
                 Ok(Control::SetModel(_)) => {}
-                Ok(Control::SetStream(st)) if st != self.stream => {
+                Ok(Control::SetInput(st)) if st != self.stream => {
+                    // Bàn giao đầu vào: nhận dạng nốt âm thanh đã thu của đầu vào cũ (VD: thu trong lúc
+                    // nạp model), chốt câu đang nói, dừng hẳn lần thu cũ rồi mới mở lần mới.
+                    if let Some(i) = input.as_ref() {
+                        for _ in 0..20_000 {
+                            let Ok(CaptureEvent::Audio(a)) = i.rx.try_recv() else { break };
+                            for ev in tr.accept(&a) {
+                                self.on_asr(ev);
+                            }
+                        }
+                    }
                     if let Some(ev) = tr.flush() {
                         self.on_asr(ev);
                     }
-                    drop(capture.take());
+                    drop(input.take());
                     self.stream = st;
-                    let loc = match locate(st) {
-                        Some(l) => Some(l),
-                        None => {
-                            self.status(Status::SourceGone);
-                            self.wait_source()
-                        }
-                    };
-                    let Some((monitor, device)) = loc else { return };
-                    capture = Some(Capture::start(self.stream, monitor, atx.clone()));
+                    input = Some(match self.acquire() {
+                        Some(i) => i,
+                        None => return,
+                    });
                     tr.rebase_now();
-                    self.status(Status::Listening { device });
+                    self.status(Status::Listening { device: device(&input) });
                 }
-                Ok(Control::SetStream(_)) => {}
+                Ok(Control::SetInput(_)) => {}
                 Err(mpsc::TryRecvError::Empty) => {}
             }
 
-            match arx.recv_timeout(Duration::from_millis(100)) {
+            let ev = match input.as_ref() {
+                Some(i) => i.rx.recv_timeout(Duration::from_millis(100)),
+                None => Err(RecvTimeoutError::Disconnected),
+            };
+            match ev {
                 Ok(CaptureEvent::Audio(a)) => {
                     for ev in tr.accept(&a) {
                         self.on_asr(ev);
                     }
                 }
-                Ok(CaptureEvent::Ended(reason)) => {
+                ended @ (Ok(CaptureEvent::Ended(_)) | Err(RecvTimeoutError::Disconnected)) => {
                     if let Some(ev) = tr.flush() {
                         self.on_asr(ev);
                     }
-                    drop(capture.take()); // dừng hẳn lần thu cũ trước khi thu lại
-                    // Luồng chỉ bị chuyển thiết bị: thu tiếp từ thiết bị mới.
-                    match locate(self.stream) {
-                        Some((monitor, device)) => {
-                            capture = Some(Capture::start(self.stream, monitor, atx.clone()));
-                            tr.rebase_now();
-                            self.status(Status::Listening { device });
-                        }
-                        None => {
-                            self.emit(SessionEvent::Partial(String::new()));
-                            self.status(if reason == SOURCE_GONE { Status::SourceGone } else { Status::Error(reason) });
-                            // Chờ nguồn quay lại (luồng mới của cùng tab), phụ đề cũ vẫn giữ.
-                            let Some((monitor, device)) = self.wait_source() else { return };
-                            capture = Some(Capture::start(self.stream, monitor, atx.clone()));
-                            tr.rebase_now();
-                            self.status(Status::Listening { device });
+                    // Lỗi thật (không phải luồng mất / đổi thiết bị): báo, và nghỉ một nhịp để không
+                    // thu lại dồn dập khi lỗi lặp lại.
+                    if let Ok(CaptureEvent::Ended(reason)) = ended {
+                        if reason != SOURCE_GONE {
+                            self.status(Status::Error(reason));
+                            std::thread::sleep(Duration::from_secs(1));
                         }
                     }
+                    // Dừng hẳn lần thu cũ. Luồng chỉ bị chuyển thiết bị thì `acquire` thu lại ngay từ
+                    // thiết bị mới; luồng đã mất thì chờ phòng giao đầu vào mới (phụ đề cũ vẫn giữ).
+                    drop(input.take());
+                    input = Some(match self.acquire() {
+                        Some(i) => i,
+                        None => return,
+                    });
+                    tr.rebase_now();
+                    self.status(Status::Listening { device: device(&input) });
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     for ev in tr.poll() {
                         self.on_asr(ev);
-                    }
-                }
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        }
-    }
-
-    /// Nguồn đã dừng: giữ bản ghi, chờ luồng mới (`SetStream`) hoặc lệnh dừng.
-    /// Trả về thiết bị của luồng mới, `None` nếu phải dừng.
-    fn wait_source(&mut self) -> Option<(String, String)> {
-        loop {
-            match self.ctl.recv() {
-                Ok(Control::Stop) | Err(_) => return None,
-                Ok(Control::SetTranslate(t)) => self.translate_to = t,
-                Ok(Control::SetModel(m)) => self.pending_model = Some(m),
-                Ok(Control::SetStream(st)) => {
-                    self.stream = st;
-                    if let Some(l) = locate(st) {
-                        return Some(l);
                     }
                 }
             }
@@ -374,7 +398,7 @@ impl Worker {
                 self.emit(SessionEvent::Translation { index, text: e, failed: true });
                 return;
             }
-            if let Some((_, dev)) = locate(self.stream) {
+            if let Some((_, dev)) = self.stream.and_then(locate) {
                 self.status(Status::Listening { device: dev });
             }
         }

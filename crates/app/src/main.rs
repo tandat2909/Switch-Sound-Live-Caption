@@ -33,6 +33,7 @@ mod commands;
 mod history_page;
 mod i18n;
 mod media;
+mod rooms;
 mod settings_page;
 mod summary_window;
 #[cfg(target_os = "linux")]

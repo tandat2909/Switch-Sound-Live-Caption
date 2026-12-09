@@ -787,6 +787,9 @@ msgstr "Captions — {}"
 msgid "Đang chuẩn bị..."
 msgstr "Preparing..."
 
+msgid "Nguồn âm thanh của phòng phụ đề này"
+msgstr "Audio source of this caption room"
+
 msgid "Tắt phụ đề nổi trên màn hình"
 msgstr "Hide floating captions"
 
@@ -798,6 +801,36 @@ msgstr "Stop keeping on top"
 
 msgid "Luôn nằm trên các cửa sổ khác"
 msgstr "Keep on top of other windows"
+
+msgid "Phòng đang chờ nguồn. Nguồn mới của cùng tab / ứng dụng sẽ được nhận tự động khi chắc chắn; hoặc chọn một nguồn bên dưới."
+msgstr "This room is waiting for a source. A new source from the same tab / app is picked up automatically when it is certain; or choose one below."
+
+msgid "Nguồn âm thanh của phòng. Đổi nguồn không làm mất phụ đề đã có."
+msgstr "Audio source of this room. Changing the source keeps the captions you already have."
+
+msgid "Chưa có luồng nào đang phát."
+msgstr "Nothing is playing right now."
+
+msgid "Phòng khác"
+msgstr "Other room"
+
+msgid "Gỡ"
+msgstr "Remove"
+
+msgid "Chuyển về đây"
+msgstr "Move here"
+
+msgid "Dùng nguồn này"
+msgstr "Use this source"
+
+msgid "Thôi thu nguồn này, phòng chờ nguồn khác"
+msgstr "Stop capturing this source; the room waits for another one"
+
+msgid "Chuyển luồng này từ phòng khác sang phòng này"
+msgstr "Move this stream from the other room into this room"
+
+msgid "Thu luồng này vào phòng"
+msgstr "Capture this stream into the room"
 
 msgid "Chọn model nhận dạng giọng nói"
 msgstr "Choose the speech recognition model"

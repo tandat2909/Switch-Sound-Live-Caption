@@ -23,19 +23,19 @@ use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 mod mpris;
 #[cfg(target_os = "linux")]
-pub use mpris::{forget, info, remember, start, stream_of, sync, track_of};
+pub use mpris::{forget, info, remember, start, sync, track_of};
 
 #[cfg(windows)]
 mod smtc;
 #[cfg(windows)]
-pub use smtc::{forget, info, remember, start, stream_of, sync, track_of};
+pub use smtc::{forget, info, remember, start, sync, track_of};
 #[cfg(any(windows, test))]
 mod smtc_match;
 
 #[cfg(all(not(target_os = "linux"), not(windows)))]
 mod stub;
 #[cfg(all(not(target_os = "linux"), not(windows)))]
-pub use stub::{forget, info, remember, start, stream_of, sync, track_of};
+pub use stub::{forget, info, remember, start, sync, track_of};
 
 /// Thông tin bài đang phát của một tab.
 #[derive(Clone, Default, PartialEq)]

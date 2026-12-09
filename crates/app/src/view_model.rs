@@ -113,11 +113,9 @@ pub fn apply_snapshot(ui: &AppWindow, snap: Snapshot) {
     let groups = build_groups(&order, &streams, &apps, &devices, &real, &config);
     sync_groups(&ui.get_groups(), groups);
     sync(&ui.get_apps(), apps, |a| a.stream.to_string().into());
+    // Phòng phụ đề nhận / mất luồng trước, rồi mới tự mở phụ đề (luồng đã vào phòng thì không mở phòng mới).
+    captions::sync_rooms(&streams, &ui.get_apps());
     captions::auto_open(ui);
-    {
-        let live: std::collections::HashSet<u32> = streams.iter().map(|s| s.index).collect();
-        captions::follow_tracks(&live);
-    }
     sync(&ui.get_devices(), devs, |d| d.name.clone());
     sync(&ui.get_rules(), rules, |r| r.app.clone());
     ui.set_fallback(config.fallback_to_speaker);
