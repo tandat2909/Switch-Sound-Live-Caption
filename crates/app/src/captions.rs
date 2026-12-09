@@ -1,9 +1,14 @@
-//! Cửa sổ phụ đề: mỗi luồng (nguồn phát) một cửa sổ và một phiên nhận dạng riêng.
+//! Cửa sổ phụ đề: mỗi phòng (`rooms`) một cửa sổ và một phiên nhận dạng riêng.
+//!
+//! Phòng là thực thể lâu dài của một nguồn nội dung (tab / ứng dụng); luồng âm thanh chỉ là đầu vào
+//! tạm thời. Mọi việc gán luồng cho phòng đi qua `rooms::Manager`; file này chỉ thực thi các
+//! `Action` (đổi đầu vào của phiên) và hiển thị.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use switch_sound_caption::models::{self as catalog, TRANSLATE_TARGETS};
@@ -12,8 +17,9 @@ use switch_sound_caption::transcript::clock;
 use switch_sound_core::{t, CaptionStyle, Config};
 
 use crate::commands::SharedConfig;
+use crate::rooms::{Action, Manager, RoomId, StreamInfo};
 use crate::window_kind::{create_as, WinKind};
-use crate::{AppData, AppWindow, CaptionLine, CaptionOverlay, CaptionWindow};
+use crate::{AppData, AppWindow, CaptionLine, CaptionOverlay, CaptionWindow, CcSource};
 
 struct Entry {
     window: CaptionWindow,
@@ -26,10 +32,6 @@ struct Entry {
     dropped: usize,
     /// Phiên trong lịch sử (SQLite), tạo khi có câu đầu tiên; xoá phụ đề thì sang phiên mới.
     hist: Option<i64>,
-    /// Luồng đang thu (khác khoá của cửa sổ khi tab trình duyệt chuyển bài tạo luồng mới).
-    current: u32,
-    /// Tab (MPRIS trackid) của nguồn: tab tạo luồng mới thì phụ đề chuyển theo.
-    track: Option<String>,
 }
 
 /// Số dòng phụ đề tối đa giữ trong cửa sổ, để phiên chạy nhiều giờ không làm RAM / giao diện phình ra.
@@ -46,8 +48,20 @@ struct Overlay {
 /// Im lặng quá lâu thì xoá chữ trên phụ đề nổi (như Live Caption).
 const OVERLAY_IDLE: std::time::Duration = std::time::Duration::from_secs(7);
 
+/// Một luồng đang phát, kèm tên hiển thị (cho danh sách chọn nguồn của phòng).
+#[derive(Clone)]
+struct Live {
+    info: StreamInfo,
+    name: String,
+}
+
 thread_local! {
-    static OPEN: RefCell<HashMap<u32, Entry>> = RefCell::new(HashMap::new());
+    /// phòng -> cửa sổ + phiên.
+    static OPEN: RefCell<HashMap<RoomId, Entry>> = RefCell::new(HashMap::new());
+    /// Input Manager: nơi duy nhất gán luồng cho phòng.
+    static ROOMS: RefCell<Manager> = RefCell::new(Manager::default());
+    /// Các luồng đang phát ở lần cập nhật gần nhất.
+    static LIVE: RefCell<Vec<Live>> = const { RefCell::new(Vec::new()) };
     /// Giữ clipboard sống: trên X11 nội dung do chính tiến trình phục vụ.
     static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
 }
@@ -86,14 +100,112 @@ fn translate_index(code: Option<&str>) -> i32 {
         .unwrap_or(0)
 }
 
-/// Mở cửa sổ phụ đề cho luồng, lấy tên / màu từ hàng ứng dụng tương ứng.
+/// Người dùng bấm CC trên một luồng: mở cửa sổ của phòng đang giữ luồng đó, chưa có thì tạo phòng mới.
+/// Tên / màu lấy từ hàng ứng dụng tương ứng.
 pub fn open_for(apps: &ModelRc<AppData>, stream: i32, config: &SharedConfig) {
     if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
         eprintln!("open_caption_for({stream}), {} hàng", apps.row_count());
     }
-    if let Some(a) = apps.iter().find(|a| a.stream == stream) {
-        open(stream as u32, &a.name, &a.initial, a.tint, config);
+    let Some(a) = apps.iter().find(|a| a.stream == stream) else { return };
+    let index = stream as u32;
+    let info = LIVE
+        .with(|l| l.borrow().iter().find(|x| x.info.index == index).map(|x| x.info.clone()))
+        .unwrap_or_else(|| StreamInfo { index, app: a.key.to_string(), track: crate::media::track_of(index) });
+    let (room, created) = ROOMS.with(|m| m.borrow_mut().open(&info, Instant::now()));
+    if !created {
+        with(room, |e| {
+            let _ = e.window.show();
+        });
+        return;
     }
+    debug(|| format!("phòng {room}: tạo từ luồng {index} ({})", info.app));
+    if !open(room, index, &a.name, &a.initial, a.tint, config) {
+        ROOMS.with(|m| m.borrow_mut().close(room));
+        return;
+    }
+    refresh_sources();
+}
+
+fn debug(msg: impl FnOnce() -> String) {
+    if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
+        eprintln!("{}", msg());
+    }
+}
+
+/// Gọi mỗi khi danh sách luồng đổi: Input Manager quyết định, ở đây chỉ thực thi.
+pub fn sync_rooms(streams: &[switch_sound_core::Stream], apps: &ModelRc<AppData>) {
+    let live: Vec<Live> = streams
+        .iter()
+        .map(|s| Live {
+            info: StreamInfo { index: s.index, app: switch_sound_core::app_key(s), track: crate::media::track_of(s.index) },
+            name: apps
+                .iter()
+                .find(|a| a.stream == s.index as i32)
+                .map(|a| a.name.to_string())
+                .unwrap_or_else(|| s.app_name.clone()),
+        })
+        .collect();
+    let infos: Vec<StreamInfo> = live.iter().map(|l| l.info.clone()).collect();
+    LIVE.with(|l| *l.borrow_mut() = live);
+    let actions = ROOMS.with(|m| m.borrow_mut().sync(&infos, Instant::now()));
+    execute(actions);
+    refresh_sources();
+}
+
+/// Thực thi quyết định của Input Manager: đổi đầu vào của phiên (model, bản ghi giữ nguyên).
+fn execute(actions: Vec<Action>) {
+    OPEN.with(|o| {
+        let o = o.borrow();
+        for a in actions {
+            match a {
+                Action::Attach { room, stream, reason } => {
+                    debug(|| format!("phòng {room}: nhận luồng {stream} ({reason})"));
+                    if let Some(e) = o.get(&room) {
+                        e.session.set_input(Some(stream));
+                    }
+                }
+                Action::Detach { room, stream, reason } => {
+                    debug(|| format!("phòng {room}: thôi thu luồng {stream} ({reason})"));
+                    if let Some(e) = o.get(&room) {
+                        e.session.set_input(None);
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Cập nhật danh sách nguồn và tên nguồn trên mọi cửa sổ phụ đề.
+fn refresh_sources() {
+    let live = LIVE.with(|l| l.borrow().clone());
+    OPEN.with(|o| {
+        ROOMS.with(|m| {
+            let m = m.borrow();
+            for (room, e) in o.borrow().iter() {
+                let input = m.input(*room);
+                let rows: Vec<CcSource> = live
+                    .iter()
+                    .map(|l| CcSource {
+                        stream: l.info.index as i32,
+                        name: l.name.as_str().into(),
+                        current: input == Some(l.info.index),
+                        other_room: m.room_of(l.info.index).is_some_and(|r| r != *room),
+                    })
+                    .collect();
+                e.window.set_sources(ModelRc::new(VecModel::from(rows)));
+                e.window.set_waiting(input.is_none());
+                // Tên phòng theo nguồn đang thu (tab đổi bài thì tên đổi theo); đang chờ thì giữ tên cũ.
+                if let Some(l) = input.and_then(|i| live.iter().find(|l| l.info.index == i)) {
+                    if e.window.get_source_name() != l.name.as_str() {
+                        e.window.set_source_name(l.name.as_str().into());
+                        if let Some(ov) = e.overlay.as_ref() {
+                            ov.window.set_source_name(l.name.as_str().into());
+                        }
+                    }
+                }
+            }
+        });
+    });
 }
 
 /// Kiểm thử: SWITCH_SOUND_AUTO_CAPTION="Tên app 1,Tên app 2" tự mở phụ đề cho các luồng trùng tên
@@ -113,28 +225,21 @@ pub fn auto_open(ui: &AppWindow) {
         if hit && DONE.with(|d| d.borrow_mut().insert(a.stream)) {
             open_for(&apps, a.stream, &cfg);
             if std::env::var_os("SWITCH_SOUND_AUTO_OVERLAY").is_some() {
-                toggle_overlay(a.stream as u32);
+                if let Some(room) = ROOMS.with(|m| m.borrow().room_of(a.stream as u32)) {
+                    toggle_overlay(room);
+                }
             }
         }
     }
 }
 
-/// Mở (hoặc đưa lên trước) cửa sổ phụ đề của luồng `stream`.
-pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &SharedConfig) {
-    let exists = OPEN.with(|o| {
-        o.borrow().values().find(|e| e.current == stream).map(|e| {
-            let _ = e.window.show();
-        })
-    });
-    if exists.is_some() {
-        return;
-    }
-
+/// Tạo cửa sổ + phiên cho phòng `room`, đầu vào ban đầu là luồng `input`. false nếu không tạo được.
+fn open(room: RoomId, input: u32, name: &str, initial: &str, tint: Color, config: &SharedConfig) -> bool {
     let window = match CaptionWindow::new() {
         Ok(w) => w,
         Err(e) => {
             eprintln!("không tạo được cửa sổ phụ đề: {e}");
-            return;
+            return false;
         }
     };
     let (mut model, tgt) = {
@@ -163,16 +268,16 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
 
     // Sự kiện từ luồng nền -> cập nhật cửa sổ (và phụ đề nổi) trên luồng giao diện.
     let sink = Arc::new(move |ev: SessionEvent| {
-        let _ = slint::invoke_from_event_loop(move || apply_stream(stream, ev));
+        let _ = slint::invoke_from_event_loop(move || apply_stream(room, ev));
     });
-    let session = Session::start(stream, name.to_string(), model.clone(), tgt, sink);
+    let session = Session::start(input, name.to_string(), model.clone(), tgt, sink);
 
     let cfg = config.clone();
     window.on_set_model(move |i| {
         let speech = catalog::speech_models();
         let Some(m) = speech.get(i as usize) else { return };
         let id = m.id.clone();
-        with(stream, |e| {
+        with(room, |e| {
             let (opts, idx) = model_options(&speech, &id);
             e.window.set_model_options(ModelRc::new(VecModel::from(opts)));
             e.window.set_model_index(idx);
@@ -185,7 +290,7 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
     let cfg = config.clone();
     window.on_set_translate(move |i| {
         let code = translate_code(i);
-        with(stream, |e| {
+        with(room, |e| {
             e.window.set_translate_index(i);
             e.session.set_translate(code.clone());
             if let Some(h) = e.hist {
@@ -196,9 +301,9 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
         c.caption_translate = code;
         let _ = c.save();
     });
-    window.on_summarize(move || crate::summary_window::open(stream));
+    window.on_summarize(move || crate::summary_window::open(room));
     window.on_copy_all(move || {
-        with(stream, |e| {
+        with(room, |e| {
             let text = e.session.transcript().to_text();
             let ok = CLIPBOARD.with(|c| {
                 let mut c = c.borrow_mut();
@@ -213,7 +318,7 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
     let cfg = config.clone();
     window.on_save(move || {
         let dir = crate::settings_page::save_dir(&cfg);
-        with(stream, |e| {
+        with(room, |e| {
             let t = e.session.transcript();
             if t.lines.is_empty() {
                 e.window.set_notice(t!("Chưa có câu nào để lưu").into());
@@ -235,7 +340,7 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
     window.on_clear(move || {
         OPEN.with(|o| {
             let mut o = o.borrow_mut();
-            let Some(e) = o.get_mut(&stream) else { return };
+            let Some(e) = o.get_mut(&room) else { return };
             e.session.clear();
             e.dropped = 0;
             // Bản ghi bắt đầu lại từ câu 0: phiên lịch sử mới.
@@ -248,11 +353,25 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
             e.window.set_notice("".into());
         });
     });
-    window.on_toggle_overlay(move || toggle_overlay(stream));
+    window.on_toggle_overlay(move || toggle_overlay(room));
+    // Người dùng chọn nguồn cho phòng (kể cả chuyển luồng từ phòng khác sang) hoặc gỡ nguồn.
+    window.on_pick_source(move |st| {
+        let st = st as u32;
+        let actions = ROOMS.with(|m| m.borrow_mut().attach_manual(room, st, crate::media::track_of(st), Instant::now()));
+        execute(actions);
+        refresh_sources();
+    });
+    window.on_release_source(move || {
+        let actions = ROOMS.with(|m| m.borrow_mut().detach_manual(room, Instant::now()));
+        execute(actions);
+        refresh_sources();
+    });
     // Đóng cửa sổ = dừng phụ đề của luồng này.
     window.window().on_close_requested(move || {
         let _ = slint::invoke_from_event_loop(move || {
-            let removed = OPEN.with(|o| o.borrow_mut().remove(&stream));
+            let removed = OPEN.with(|o| o.borrow_mut().remove(&room));
+            ROOMS.with(|m| m.borrow_mut().close(room));
+            debug(|| format!("phòng {room}: đóng"));
             if let Some(h) = removed.as_ref().and_then(|e| e.hist) {
                 crate::history_page::end(h);
             }
@@ -267,7 +386,7 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
         eprintln!("không hiện được cửa sổ phụ đề: {e}");
     }
     OPEN.with(|o| {
-        o.borrow_mut().insert(stream, Entry {
+        o.borrow_mut().insert(room, Entry {
             window,
             session,
             overlay: None,
@@ -275,44 +394,9 @@ pub fn open(stream: u32, name: &str, initial: &str, tint: Color, config: &Shared
             last_index: None,
             dropped: 0,
             hist: None,
-            current: stream,
-            track: crate::media::track_of(stream),
         })
     });
-}
-
-/// Tab trình duyệt chuyển bài thường tạo luồng âm thanh mới (luồng cũ mất): cửa sổ phụ đề của tab
-/// đó chuyển sang thu luồng mới cùng trackid, phụ đề cũ giữ nguyên. Gọi mỗi khi danh sách luồng đổi;
-/// `live`: các luồng đang có.
-///
-/// Việc ghép luồng <-> tab (MPRIS) là đoán theo thời điểm, có thể nhầm khi nhiều tab cùng phát, nên
-/// chỉ chuyển khi luồng đang thu đã thật sự mất, và không chuyển sang luồng mà cửa sổ khác đang thu.
-pub fn follow_tracks(live: &std::collections::HashSet<u32>) {
-    OPEN.with(|o| {
-        let mut o = o.borrow_mut();
-        let mut taken: std::collections::HashSet<u32> = o.values().map(|e| e.current).collect();
-        for e in o.values_mut() {
-            if live.contains(&e.current) {
-                // Còn phát: nhớ tab của luồng (để theo khi luồng mất), không chuyển.
-                if let Some(t) = crate::media::track_of(e.current) {
-                    e.track = Some(t);
-                }
-                continue;
-            }
-            let Some(track) = e.track.as_deref() else { continue };
-            let Some(st) = crate::media::stream_of(track) else { continue };
-            if st == e.current || !live.contains(&st) || taken.contains(&st) {
-                continue;
-            }
-            if std::env::var_os("SWITCH_SOUND_DEBUG").is_some() {
-                eprintln!("phụ đề: tab {track} chuyển luồng {} -> {st} (luồng cũ đã mất)", e.current);
-            }
-            taken.remove(&e.current);
-            taken.insert(st);
-            e.current = st;
-            e.session.set_stream(st);
-        }
-    });
+    true
 }
 
 /// Tên các model nhận dạng cho danh sách chọn, kèm vị trí model đang dùng.
