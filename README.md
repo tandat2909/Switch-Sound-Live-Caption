@@ -232,7 +232,8 @@ Hỗ trợ **macOS 14.2 trở lên** (Apple Silicon và Intel). Build trực ti�
   Lệnh `switch-sound move` / `volume` / `mute` trên macOS giữ chạy tới khi Ctrl+C.
 - Phát ra nhiều thiết bị: aggregate device có bù lệch đồng hồ.
 - Âm lượng riêng từng ứng dụng: khi mức khác 100% thì âm thanh đi qua process tap (chậm thêm 10–30 ms).
-  Chrome gộp mọi tab thành một luồng.
+  Switch Sound nhớ mức của từng ứng dụng (trong `config.json`) và áp lại khi ứng dụng phát lại hoặc khi mở lại app;
+  thoát Switch Sound thì các ứng dụng phát thẳng ở 100%. Chrome gộp mọi tab thành một luồng.
 - Không có: đổi cổng / nhận biết cắm tai nghe, tên bài / ảnh bìa.
 - Whisper chạy GPU qua **Metal**; dịch (CTranslate2) dùng Apple Accelerate.
 

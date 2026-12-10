@@ -6,7 +6,7 @@ use std::time::Duration;
 use slint::Weak;
 use switch_sound_core::{engine, AudioBackend, Backend, Watcher};
 
-use crate::commands::{coalesce, run_cmd, Cmd, SharedConfig};
+use crate::commands::{coalesce, restore_levels, run_cmd, Cmd, SharedConfig};
 use crate::view_model::{apply_snapshot, Snapshot};
 use crate::AppWindow;
 
@@ -32,6 +32,9 @@ fn watch_loop(ui: &Weak<AppWindow>, config: &SharedConfig) -> switch_sound_core:
     // Ẩn trên giao diện những tính năng nền tảng không có.
     let caps = be.capabilities();
     let _ = ui.upgrade_in_event_loop(move |ui| crate::view_model::apply_caps(&ui, caps));
+    if let Err(e) = restore_levels(&mut be, config) {
+        eprintln!("âm lượng đã nhớ: {e}");
+    }
     push(ui, &mut be, config)?;
     loop {
         let events = watcher.next(&mut be)?;
@@ -45,6 +48,9 @@ fn watch_loop(ui: &Weak<AppWindow>, config: &SharedConfig) -> switch_sound_core:
         // Luồng mới của một tab trình duyệt: áp thiết bị đã nhớ cho tab (ưu tiên hơn quy tắc app).
         if let Err(e) = crate::media::sync(&mut be) {
             eprintln!("media: {e}");
+        }
+        if let Err(e) = restore_levels(&mut be, config) {
+            eprintln!("âm lượng đã nhớ: {e}");
         }
         push(ui, &mut be, config)?;
     }
