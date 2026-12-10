@@ -5794,7 +5794,7 @@ dependencies = [
 
 [[package]]
 name = "switch-sound-ai"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
@@ -5810,7 +5810,7 @@ dependencies = [
 
 [[package]]
 name = "switch-sound-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -5834,7 +5834,7 @@ dependencies = [
 
 [[package]]
 name = "switch-sound-caption"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "bzip2 0.4.4",
@@ -5857,7 +5857,7 @@ dependencies = [
 
 [[package]]
 name = "switch-sound-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -5868,7 +5868,7 @@ dependencies = [
 
 [[package]]
 name = "switch-sound-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "block2 0.6.2",
  "dirs",
@@ -5886,7 +5886,7 @@ dependencies = [
 
 [[package]]
 name = "switch-sound-translate"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "ct2rs",
@@ -5898,7 +5898,7 @@ dependencies = [
 
 [[package]]
 name = "switch-sound-whisper"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "switch-sound-core",
