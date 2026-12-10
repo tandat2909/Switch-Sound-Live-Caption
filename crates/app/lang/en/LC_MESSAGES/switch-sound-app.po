@@ -286,6 +286,15 @@ msgstr "Applies immediately, no restart needed."
 msgid "Theo hệ thống"
 msgstr "System"
 
+msgid "Khởi động"
+msgstr "Startup"
+
+msgid "Khởi động cùng hệ thống"
+msgstr "Launch at startup"
+
+msgid "Tự chạy ẩn xuống khay khi đăng nhập vào máy."
+msgstr "Starts hidden in the tray when you log in."
+
 msgid "Máy dùng tiếng Việt thì hiện tiếng Việt, còn lại hiện tiếng Anh"
 msgstr "Vietnamese if the system is in Vietnamese, otherwise English"
 

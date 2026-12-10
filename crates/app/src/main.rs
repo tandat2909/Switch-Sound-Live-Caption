@@ -27,6 +27,7 @@ use switch_sound_core::Config;
 
 mod ai_keys;
 mod ai_page;
+mod autostart;
 mod callbacks;
 mod captions;
 mod commands;
@@ -85,6 +86,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let lang = i18n::setting(&config.lock().unwrap());
     i18n::apply(&lang);
     ui.set_language(lang.into());
+    ui.set_autostart(autostart::is_enabled());
     tray::start(&ui);
     worker::spawn_watcher(ui.as_weak(), config.clone());
     worker::spawn_worker(ui.as_weak(), config, rx);

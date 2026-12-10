@@ -38,7 +38,9 @@ windows = { version = "0.62", features = [
     "Foundation_Collections",
     "Media_Control",
     "Storage_Streams",
+    "Win32_Foundation",
     "Win32_System_Com",
+    "Win32_System_Registry",
 ] }
 
 # Icon trên thanh menu của macOS (Linux dùng StatusNotifierItem tự viết trong sni.rs).
