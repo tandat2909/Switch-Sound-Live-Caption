@@ -16,7 +16,7 @@ và bật phụ đề (kèm bản dịch) cho bất kỳ nguồn âm thanh nào 
 [![Rust](https://img.shields.io/badge/Rust-Slint%20UI-D93CFF?logo=rust&logoColor=white)](https://slint.dev)
 [![License: MIT](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-MIT-4c1)](LICENSE)
 
-[Tính năng](#tính-năng) · [Giao diện](#giao-diện) · [Cài đặt](#cài-đặt) · [Build](#build-từ-mã-nguồn) · [Cấu trúc](#cấu-trúc-mã-nguồn)
+[Tính năng](#tính-năng) · [Giao diện](#giao-diện) · [Cài đặt](#cài-đặt) · [Build](#build-từ-mã-nguồn)
 
 </div>
 
@@ -237,22 +237,6 @@ Hỗ trợ **macOS 14.2 trở lên** (Apple Silicon và Intel). Build trực ti�
 - Whisper chạy GPU qua **Metal**; dịch (CTranslate2) dùng Apple Accelerate.
 
 </details>
-
-## Cấu trúc mã nguồn
-
-| Thư mục | Nội dung |
-|---|---|
-| `crates/core` | Điều khiển âm thanh: PulseAudio (Linux), WASAPI (Windows), Core Audio + process tap (macOS); thiết bị, luồng, sink gộp, quy tắc, theo dõi sự kiện |
-| `crates/cli` | Công cụ dòng lệnh `switch-sound` |
-| `crates/app` | Giao diện Slint (`switch-sound-gui`), icon khay, phụ đề, cài đặt |
-| `crates/caption` | Phụ đề: thu âm từng luồng, nhận dạng, phiên phụ đề, tải model, xuất file |
-| `crates/ai` | Kết nối nhà cung cấp AI: dịch, tóm tắt, nhận dạng qua API |
-| `crates/translate` | Tiến trình dịch `switch-sound-translate` (CTranslate2) |
-| `crates/whisper-engine` | Tiến trình nhận dạng `switch-sound-whisper` (whisper.cpp, Vulkan / Metal) |
-| `research/` | Mã đo hiệu năng, không thuộc app |
-
-Dịch và Whisper chạy ở tiến trình riêng vì các thư viện C++ dựng sẵn (onnxruntime, ggml, sentencepiece)
-không chạy chung một tiến trình được.
 
 ## Giấy phép
 
