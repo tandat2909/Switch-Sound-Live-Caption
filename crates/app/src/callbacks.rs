@@ -3,6 +3,7 @@
 use std::sync::mpsc::Sender;
 
 use slint::ComponentHandle;
+use switch_sound_core::t;
 
 use crate::captions;
 use crate::commands::{Cmd, SharedConfig};
@@ -90,6 +91,22 @@ pub fn wire(ui: &AppWindow, tx: Sender<Cmd>, config: SharedConfig) {
     // Nút "Thoát ứng dụng" ở thanh bên: thoát hẳn (đóng cửa sổ chỉ ẩn xuống khay).
     ui.on_quit_app(|| {
         let _ = slint::quit_event_loop();
+    });
+
+    // Khởi động cùng hệ thống
+    let w = ui.as_weak();
+    ui.on_toggle_autostart(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let want = !crate::autostart::is_enabled();
+        let err = match crate::autostart::set_enabled(want) {
+            Ok(()) => String::new(),
+            Err(e) => {
+                eprintln!("không đổi được khởi động cùng hệ thống: {e}");
+                t!("Không đổi được: {}", e)
+            }
+        };
+        ui.set_autostart(crate::autostart::is_enabled());
+        ui.set_autostart_error(err.into());
     });
 
     // Ngôn ngữ giao diện

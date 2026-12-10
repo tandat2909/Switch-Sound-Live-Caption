@@ -2471,6 +2471,8 @@ export component AppWindow inherits Window {
     in-out property <string> add-message;
     in property <bool> add-error;
     in property <bool> fallback: true;
+    in property <bool> autostart;              // khởi động cùng hệ thống (đọc từ hệ điều hành)
+    in property <string> autostart-error;      // lỗi khi bật / tắt, rỗng nếu không có
     in property <bool> connected;
     in property <string> status: @tr("Đang kết nối...");
     in-out property <int> page: 0;
@@ -2565,6 +2567,7 @@ export component AppWindow inherits Window {
         root.add-open = true;
     }
     callback toggle-fallback();
+    callback toggle-autostart();
     callback set-default(string);
     callback set-device-volume(string, int);
     callback toggle-device-mute(string);
@@ -3161,6 +3164,26 @@ export component AppWindow inherits Window {
                                                 clicked => { root.set-language("system"); }
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.settings-tab == 0: SettingsCard {
+                            icon: @image-url("icons/power.svg");
+                            title: @tr("Khởi động");
+                            tint: Theme.accent;
+                            SettingRow {
+                                title: @tr("Khởi động cùng hệ thống");
+                                description: root.autostart-error != ""
+                                    ? root.autostart-error
+                                    : @tr("Tự chạy ẩn xuống khay khi đăng nhập vào máy.");
+                                VerticalLayout {
+                                    alignment: center;
+                                    Toggle {
+                                        on: root.autostart;
+                                        label: @tr("Khởi động cùng hệ thống");
+                                        toggled => { root.toggle-autostart(); }
                                     }
                                 }
                             }

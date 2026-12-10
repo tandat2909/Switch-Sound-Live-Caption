@@ -7,7 +7,7 @@
 //! 2. [`Aggregate`]: aggregate device riêng tư (private, chỉ tiến trình này thấy) gồm tap đó
 //!    và các thiết bị phát đích. Thiết bị đầu tiên làm đồng hồ chính; các thiết bị còn lại
 //!    bật bù lệch đồng hồ (drift compensation). Đây cũng là cách phát ra nhiều thiết bị:
-//!    cả hai bản đều do Switch Sound phát nên khớp nhau (xem docs/ke-hoach-trien-khai.md, 1.2).
+//!    cả hai bản đều do Switch Sound phát nên khớp nhau.
 //! 3. [`IoProc`]: IOProc trên aggregate chép luồng vào từ tap ra các luồng ra của từng
 //!    thiết bị đích ([`PlayThrough`]).
 //!

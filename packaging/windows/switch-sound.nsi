@@ -1,5 +1,5 @@
 ; Trình cài đặt Windows cho Switch Sound (NSIS 3). build-windows.ps1 gọi:
-;   makensis /DVERSION=0.1.0 /DSRCDIR=<dist\switch-sound-windows-x64> /DOUTFILE=<setup.exe> switch-sound.nsi
+;   makensis /DVERSION=1.0.0 /DSRCDIR=<dist\switch-sound-windows-x64> /DOUTFILE=<setup.exe> switch-sound.nsi
 ; Cài cho người dùng hiện tại (không cần quyền quản trị) vào %LOCALAPPDATA%\Programs\Switch Sound.
 
 Unicode true
